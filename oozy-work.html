@@ -542,6 +542,26 @@ async function computePay(env, month, onlyId) {
   return { month: `${y}-${String(mo).padStart(2, '0')}`, staff: out };
 }
 
+// 확정된 급여는 설정(휴게·시급 등)이나 기록을 나중에 바꿔도 변하지 않는다.
+// 확정 때 저장한 명세서(payslip)를 그대로 돌려주고, 확정하지 않은 직원만 지금 기록으로 계산한다.
+// liveTotal / changed: 확정 뒤에 현재 계산값이 달라졌는지 알려 주기 위한 값 (금액에는 영향 없음)
+const slipTotal = s => s.payTotal != null ? s.payTotal : s.pay;      // 예전 확정본은 payTotal 없이 기본급(pay)만 있음
+async function payFixed(env, month, onlyId) {
+  const r = await computePay(env, month, onlyId);
+  if (r.error) return r;
+  const rows = (await env.DB.prepare('SELECT staff_id, data, at FROM payslip WHERE month=?' + (onlyId ? ' AND staff_id=' + (+onlyId) : '')).bind(r.month).all()).results;
+  const snaps = {};
+  rows.forEach(c => { try { const d = JSON.parse(c.data); if (d && typeof d === 'object') snaps[c.staff_id] = { d, at: c.at }; } catch (e) { } });
+  const out = r.staff.map(live => {
+    const c = snaps[live.id]; if (!c) return live;
+    const same = c.d.payTotal != null ? live.payTotal : live.pay;
+    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, changed: same !== slipTotal(c.d), unresolved: live.unresolved });
+  });
+  Object.keys(snaps).forEach(sid => { if (!out.some(x => x.id === +sid)) out.push(Object.assign({}, snaps[sid].d, { id: +sid, confirmedAt: snaps[sid].at, fixed: true, changed: false })); });   // 확정 뒤 기록이 지워져 계산 대상에서 빠진 직원도 확정본은 보여 줌
+  r.staff = out;
+  return r;
+}
+
 function validRange(s, e) {
   if (!Number.isFinite(s) || !Number.isFinite(e)) return '시간 값이 올바르지 않습니다.';
   if (e <= s) return '퇴근 시간이 출근 시간보다 늦어야 합니다.';
@@ -899,8 +919,8 @@ async function route(req, env) {
     if (p === '/cost' && m === 'GET') {
       const r = await env.DB.prepare('SELECT v FROM settings WHERE k=?').bind(key).first();
       let data = {}; try { data = r ? JSON.parse(r.v) : {}; } catch (e) { }
-      const pay = await computePay(env, month);                       // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함)
-      const st = (pay.staff || []).filter(s => s.payTotal > 0).map(s => ({ name: s.name, pay: s.payTotal }));
+      const pay = await payFixed(env, month);                         // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함). 확정한 달은 확정 금액 그대로
+      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) })).filter(s => s.pay > 0);
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
       return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), staff: st, confirmed: cf > 0 } });
     }
@@ -1040,7 +1060,7 @@ async function route(req, env) {
 
     // 내 급여: 현재까지(실시간) / 확정 명세서 목록 / 확정 명세서 하나
     if (p === '/my/pay') {
-      const r = await computePay(env, url.searchParams.get('month'), id);
+      const r = await payFixed(env, url.searchParams.get('month'), id);   // 확정된 달이면 확정 명세서 그대로
       if (r.error) return err(r.error);
       return json({ month: r.month, slip: r.staff[0] || null });
     }
@@ -1377,10 +1397,9 @@ async function route(req, env) {
   }
 
   if (p === '/admin/pay' && m === 'GET') {
-    const r = await computePay(env, url.searchParams.get('month'));
+    const r = await payFixed(env, url.searchParams.get('month'));      // 확정된 직원은 확정 때 저장한 금액 그대로, 나머지는 현재 기록으로 계산
     if (r.error) return err(r.error);
-    const conf = (await env.DB.prepare('SELECT staff_id, at FROM payslip WHERE month=?').bind(r.month).all()).results;
-    r.staff.forEach(s => { const c = conf.find(x => x.staff_id === s.id); s.confirmedAt = c ? c.at : null; });
+    r.staff.forEach(s => { if (!s.confirmedAt) s.confirmedAt = null; });
     return json(r);
   }
   // 급여 확정: 그 달 명세서를 그대로 저장 → 알바가 '확정급여'에서 봄
@@ -1883,16 +1902,16 @@ async function loadMyPay(month) {
   const prev = ymd(new Date(y, m - 2, 1)).slice(0, 7), next = ymd(new Date(y, m, 1)).slice(0, 7), cur = ymd(Date.now()).slice(0, 7);
   $('#myPayBody').classList.remove('muted');
   $('#myPayBody').innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px"><button class="sm" id="mpPrev" style="flex:0 0 auto">◀</button>
-      <b style="text-align:center">${y}년 ${m}월 <span class="stamp wip" style="font-size:11px">${month === cur ? '현재까지' : '확정 전 계산'}</span></b>
+      <b style="text-align:center">${y}년 ${m}월 <span class="stamp ${s.confirmedAt ? 'ok' : 'wip'}" style="font-size:11px">${s.confirmedAt ? '확정' : month === cur ? '현재까지' : '확정 전 계산'}</span></b>
       <button class="sm" id="mpNext" style="flex:0 0 auto" ${month >= cur ? 'disabled' : ''}>▶</button></div>
     <table class="pay"><tr><th>근무일</th><th>총 시간</th><th>유급 시간</th><th>급여</th></tr>
     <tr><td>${s.days}일</td><td>${fmtH(s.total)}</td><td>${fmtH(s.paid)}</td><td><b>${won(s.pay)}</b></td></tr></table>
     ${s.unresolved ? `<div class="warnlist" style="background:#fde3e3">퇴근누락 기록 ${s.unresolved}건은 빠져 있습니다. 수정 요청을 보내주세요.</div>` : ''}
     <div class="row" style="margin-top:8px"><button class="sm" id="mpView">자세히 보기</button></div>
-    <div class="muted" style="margin-top:6px;font-size:12px">이 금액은 지금까지의 기록으로 계산한 것입니다. 실제 지급액은 사장님이 확정한 <b>확정급여</b>를 확인하세요.</div>`;
+    <div class="muted" style="margin-top:6px;font-size:12px">${s.confirmedAt ? '사장님이 확정한 금액입니다.' : '이 금액은 지금까지의 기록으로 계산한 것입니다. 실제 지급액은 사장님이 확정한 <b>확정급여</b>를 확인하세요.'}</div>`;
   $('#mpPrev').onclick = () => loadMyPay(prev);
   $('#mpNext').onclick = () => loadMyPay(next);
-  $('#mpView').onclick = () => showSlip(s, month, `<span class="stamp wip">확정 전 · ${month === cur ? '현재까지' : '계산값'}</span>`, { mine: true });
+  $('#mpView').onclick = () => showSlip(s, month, s.confirmedAt ? `<span class="stamp ok">확정 ${ymd(s.confirmedAt)}</span>` : `<span class="stamp wip">확정 전 · ${month === cur ? '현재까지' : '계산값'}</span>`, { mine: true });
 }
 // 알바: 사장님이 확정한 명세서
 async function showMyConfirmed() {
@@ -2693,16 +2712,19 @@ async function editPunch(p, fromWeek, day) {
   const defBrk = p && p.brk_min != null ? p.brk_min : '';                                  // 비워 두면 직원 설정을 따름
   setTimeout(() => {                                  // 근무시간(휴게 제외)을 바로 보여 준다
     const upd = () => { const el = $('#kW'); if (!el) return;
-      const a = $('#kA').value, b = $('#kB').value, r = $('#kR').value.trim();
+      const a = $('#kA').value, b = $('#kB').value, rEl = $('#kR');
       const ok = [...document.querySelectorAll('.mbg [data-ok]')].pop();
       if (ok) ok.disabled = false; el.style.color = '';
       if (!a || !b) { el.textContent = '-'; return; }
       const min = Math.round((toMs(dd, b) - toMs(dd, a)) / MIN);
       if (min <= 0) { el.textContent = '퇴근시간이 출근시간보다 빠릅니다'; el.style.color = 'var(--bad)'; if (ok) ok.disabled = true; return; }
-      const br = r === '' ? autoBrk($('#kS').value, min, $('#kO') && $('#kO').checked) : Math.max(0, +r || 0);
+      const au = autoBrk($('#kS').value, min, $('#kO') && $('#kO').checked);
+      if (rEl.dataset.m !== '1') rEl.value = au ? au : '';       // 직접 고치기 전에는 자동 휴게(휴게 적용일 이후)를 칸에 채워 보여 줌
+      const r = rEl.value.trim(), br = r === '' ? au : Math.max(0, +r || 0);
       el.textContent = min - br > 0 ? `${fmtH(min - br)} (전체 ${fmtH(min)} - 휴게 ${br}분)` : '휴게시간이 너무 깁니다';
     };
-    ['kA', 'kB', 'kR'].forEach(id => { const el = $('#' + id); if (el) el.oninput = upd; });
+    ['kA', 'kB'].forEach(id => { const el = $('#' + id); if (el) el.oninput = upd; });
+    const kr = $('#kR'); kr.dataset.m = defBrk !== '' ? '1' : ''; kr.oninput = () => { kr.dataset.m = kr.value.trim() === '' ? '' : '1'; upd(); };   // 직접 넣으면 그 값 우선, 비우면 다시 자동
     const ko = $('#kO'); if (ko) ko.onchange = upd;     // 추가근무로 바꾸면 자동 휴게 없음
     const mins = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
     $('#kAb').onclick = async () => { const v = await pickTime($('#kA').value || '09:00', '출근 시간', t => $('#kB').value && mins(t) >= mins($('#kB').value) ? '퇴근시간이 출근시간보다 빠릅니다' : '');
@@ -2711,7 +2733,7 @@ async function editPunch(p, fromWeek, day) {
       if (v) { $('#kB').value = v; $('#kBb').innerHTML = tLabel(v); upd(); } };
     const ks = $('#kS'), sync = () => { const off = noBrk(ks.value);
       $('#kR').placeholder = off ? '비우면 0 (직원 설정: 휴게 없음)' : '비우면 자동 (4시간 이상 30분 · 8시간 이상 60분 · 추가근무는 0)';
-      $('#kRn').innerHTML = `비워 두면 <b>직원 설정</b>(${off ? '휴게 없음' : '휴게 사용 · 자동'})을 따릅니다. 이 날만 다르게 하려면 분을 넣으세요 (넣은 값이 우선).`; upd(); };
+      $('#kRn').innerHTML = off ? `이 날은 <b>직원 설정</b>상 휴게가 없습니다 (직원 메뉴의 휴게시간 적용일 이전이거나 휴게 사용 해제). 필요하면 분을 직접 넣으세요.` : `<b>휴게시간 적용일 이후</b>라 자동으로 채워집니다 (4시간 이상 30분 · 8시간 이상 60분 · 추가근무는 0). 이 날만 다르게 하려면 분을 고치세요 (고친 값이 우선).`; upd(); };
     if (ks) ks.onchange = sync; sync();
     const ke = $('#kEtc'); if (ke) ke.onchange = () => { const t = $('#kEtcT'); t.hidden = !ke.checked; if (ke.checked) t.focus(); };
   }, 0);
@@ -2731,7 +2753,7 @@ async function editPunch(p, fromWeek, day) {
       const d = $('#kD').value, a = $('#kA').value, b = $('#kB').value, r = $('#kR').value.trim();
       if (!d || !a || !b) { toast('날짜와 시간을 모두 입력하세요'); return false; }
       if (r !== '' && !(+r >= 0)) { toast('휴게시간은 0 이상의 분으로 넣으세요'); return false; }
-      return { id: p ? p.id : null, staff_id: +$('#kS').value, start: toMs(d, a), end: toMs(d, b), brk_min: r === '' ? null : +r, ot: $('#kO').checked ? 1 : 0,
+      return { id: p ? p.id : null, staff_id: +$('#kS').value, start: toMs(d, a), end: toMs(d, b), brk_min: ($('#kR').dataset.m === '1' && r !== '') ? +r : null, ot: $('#kO').checked ? 1 : 0,
         tag: [...document.querySelectorAll('[data-kt]')].filter(x => x.checked).map(x => x.dataset.kt).concat($('#kEtc').checked ? ['기타:' + $('#kEtcT').value.trim().replace(/,/g, ' ')] : []).join(',') };
     });
   if (!v) return;
@@ -2758,6 +2780,7 @@ async function tabPay() {
   const sum = PAY.staff.reduce((a, s) => a + totOf(s), 0);
   const confAt = PAY.staff.map(s => s.confirmedAt).filter(Boolean).sort().pop();
   const unres = PAY.staff.reduce((a, s) => a + s.unresolved, 0);
+  const chg = PAY.staff.filter(s => s.confirmedAt && s.changed);   // 확정 뒤 현재 계산값이 달라진 직원
   $('#paybody').innerHTML = `<div class="card wagecard"><b>시급 설정</b>
       <div class="wrow"><span>기본근무 시급</span><span class="wi"><input type="number" id="bsW" inputmode="numeric" step="10" min="0" placeholder="${SET.minWage || 10320}" value="${SET.baseWage || SET.minWage || 10320}">원<button type="button" class="sm" id="bsMin">법정시급</button></span></div>
       <div class="muted" style="font-size:12px">기본은 법정 최저시급 ${won(SET.minWage || 10320)}입니다. 저장하면 <b>모든 직원의 시급</b>이 이 금액으로 바뀌고, 새 직원도 이 금액으로 등록됩니다. (한 사람만 다르게 하려면 저장 뒤 직원 탭에서 고치세요)</div>
@@ -2767,16 +2790,17 @@ async function tabPay() {
       <div class="wrow"><span>행사 시급</span><span class="wi"><input type="number" id="evW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.evtWage || ''}">원</span></div>
       <div class="muted" style="font-size:12px">근무기록에서 <b>교육</b>·<b>행사</b>로 체크한 기록에 적용됩니다. 비워 두면 기본 시급. 한 기록에 여러 개를 체크하면 추가 → 교육 → 행사 순으로 하나만 적용됩니다.</div>
       <button class="pri" id="wSave" style="width:100%;margin-top:10px">시급 저장</button></div>
-    <div class="card"><b>${PAY.month} 인건비 합계: ${won(sum)}</b><div class="muted">휴게시간 차감: 근무기록/수정에서 휴게를 적은 날은 적은 시간만큼. 그 밖의 날은 직원 탭에서 "휴게시간 사용"인 사람만 출근~퇴근 4시간 이상 30분, 8시간 이상 1시간 (추가근무 기록은 휴게 없음)</div>
+    <div class="card"><b>${PAY.month} 인건비 합계: ${won(sum)}</b><div class="muted">휴게시간 차감: 근무기록/수정에서 휴게를 적은 날은 적은 시간만큼. 그 밖의 날은 직원 탭에서 "휴게시간 사용"인 사람만 출근~퇴근 4시간 이상 30분, 8시간 이상 1시간 (추가근무 기록은 휴게 없음)<br><b>확정한 달은 확정 때의 금액이 그대로 유지</b>됩니다. 설정·기록을 바꿔도 변하지 않고, '다시 확정'이나 '확정 취소'를 할 때만 바뀝니다.</div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         ${confAt ? `<span class="stamp ok">확정됨 ${mdw(confAt)} ${hhmm(confAt)}</span>` : '<span class="stamp wip">확정 전</span>'}
         <span style="flex:1"></span>
         <button class="sm" id="pPdfAll">PDF 만들기</button><button class="sm pri" id="pConfirm">${confAt ? '다시 확정 (변경 반영)' : '급여 확정'}</button>
         ${confAt ? '<button class="sm" id="pKakao">카톡 안내문</button><button class="sm" id="pUnconf">확정 취소</button>' : ''}
       </div>
-      <div class="muted" style="margin-top:6px">확정하면 알바가 자기 PIN으로 로그인해 <b>확정급여</b>에서 본인 명세서만 볼 수 있습니다.</div></div>` +
+      <div class="muted" style="margin-top:6px">확정하면 알바가 자기 PIN으로 로그인해 <b>확정급여</b>에서 본인 명세서만 볼 수 있습니다.</div>
+      ${chg.length ? `<div class="warnlist" style="margin-top:8px">확정 뒤 설정·기록이 바뀌어 현재 계산과 다른 직원이 있습니다. 화면과 명세서에는 <b>확정 금액</b>이 표시됩니다.<br>${chg.map(s => `${esc(s.name)} 확정 ${won(totOf(s))} → 현재 계산 ${won(s.liveTotal)}`).join('<br>')}<br><span class="muted">현재 계산 값으로 바꾸려면 '다시 확정'을 누르세요.</span></div>` : ''}</div>` +
     PAY.staff.map(s => `<div class="card" style="border-left:5px solid ${s.color}">
-      <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
+      <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${s.changed ? ' <span class="badge warn">현재 계산과 다름</span>' : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
       <table class="pay t6" style="margin-top:6px"><tr><th>근로일수</th><th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th><th>시급</th></tr>
       <tr><td>${s.days}일</td><td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td><td>${won(s.wage)}</td></tr></table>
       <table class="pay bx" style="margin-top:8px"><tr>${payItems(s).map(x => `<th>${x.n}</th>`).join('')}<th>주휴</th><th>월급여</th></tr>
@@ -2814,7 +2838,8 @@ async function tabPay() {
   document.querySelectorAll('[data-send]').forEach(b => b.onclick = () => sendSlip(PAY.staff.find(x => x.id === +b.dataset.send), PAY.month));
   $('#pPdfAll').onclick = () => allSlipsPdf(PAY);
   $('#pConfirm').onclick = async () => {
-    const ok = await modal(`<h3>${PAY.month} 급여 확정</h3>지금 계산된 금액으로 명세서를 확정합니다. 알바는 자기 화면의 <b>확정급여</b>에서 본인 것만 볼 수 있습니다.
+    const ok = await modal(`<h3>${PAY.month} ${confAt ? '급여 다시 확정' : '급여 확정'}</h3>${confAt ? '이미 확정된 달입니다. <b>다시 확정하면 지금 설정·기록 기준으로 금액이 새로 계산</b>되어 확정본이 바뀝니다.' : '지금 계산된 금액으로 명세서를 확정합니다.'} 알바는 자기 화면의 <b>확정급여</b>에서 본인 것만 볼 수 있습니다.
+      ${confAt && chg.length ? `<div class="warnlist" style="background:#fff3cd;margin-top:6px">바뀌는 금액<br>${chg.map(s => `${esc(s.name)} ${won(totOf(s))} → ${won(s.liveTotal)}`).join('<br>')}</div>` : ''}
       ${unres ? `<div class="warnlist" style="background:#fde3e3">⚠ 퇴근누락/근무중 기록 ${unres}건이 빠져 있습니다. 먼저 정리하는 것이 좋습니다.</div>` : ''}
       <div class="muted" style="margin-top:6px">나중에 기록을 고치면 '다시 확정'을 눌러야 알바 화면에 반영됩니다.</div>`, '확정');
     if (!ok) return;
@@ -3384,7 +3409,11 @@ async function tabStaff() {
         ${esc(s.name)}의 기록에 적어 둔 휴게를 모두 지우고 <b>새 설정(${v.use_break ? '휴게 사용' : '휴게 없음'})</b>을 따르게 할까요?
         <div class="muted" style="margin-top:6px;font-size:12.5px">이미 확정한 급여명세서는 바뀌지 않습니다. 필요하면 급여 탭에서 다시 확정하세요.</div>`, '지우고 새 설정 따르기', undefined, '그대로 두기'))
       await run(() => api('/admin/staff/clearbrk', { id: s.id }));
-    toast('저장했습니다'); renderAdmin();
+    await renderAdmin();
+    const sv = STAFF.find(x => s ? x.id === s.id : x.name === String(v.name).trim());
+    if (sv && (sv.break_from || '') !== (v.break_from || ''))      // 서버가 예전 worker 라서 새 칸을 무시한 경우
+      await modal(`<h3>휴게시간 적용 시작일이 서버에 저장되지 않았습니다</h3>Cloudflare의 <b>oozy-work</b>에 최신 <b>worker.js</b>가 배포되어 있어야 이 날짜가 저장됩니다. 코드 편집에서 전체를 교체한 뒤 배포하고 다시 저장해 주세요.<div class="muted" style="margin-top:6px;font-size:12.5px">다른 항목(이름·시급 등)은 저장되었습니다.</div>`, '확인');
+    else toast('저장했습니다');
   };
   $('#nAdd').onclick = () => edit(null);
   document.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => showContract(STAFF.find(s => s.id === +b.dataset.sc)));
