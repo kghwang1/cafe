@@ -2711,7 +2711,7 @@ async function editPunch(p, fromWeek, day) {
   const autoBrk = (id, min, ot) => noBrk(id) || ot ? 0 : min >= 480 ? 60 : min >= 240 ? 30 : 0;      // 직원 설정에 따른 자동 휴게
   const defBrk = p && p.brk_min != null ? p.brk_min : '';                                  // 비워 두면 직원 설정을 따름
   setTimeout(() => {                                  // 근무시간(휴게 제외)을 바로 보여 준다
-    const upd = () => { const el = $('#kW'); if (!el) return;
+    const upd = keep => { const el = $('#kW'); if (!el) return;
       const a = $('#kA').value, b = $('#kB').value, rEl = $('#kR');
       const ok = [...document.querySelectorAll('.mbg [data-ok]')].pop();
       if (ok) ok.disabled = false; el.style.color = '';
@@ -2719,12 +2719,14 @@ async function editPunch(p, fromWeek, day) {
       const min = Math.round((toMs(dd, b) - toMs(dd, a)) / MIN);
       if (min <= 0) { el.textContent = '퇴근시간이 출근시간보다 빠릅니다'; el.style.color = 'var(--bad)'; if (ok) ok.disabled = true; return; }
       const au = autoBrk($('#kS').value, min, $('#kO') && $('#kO').checked);
-      if (rEl.dataset.m !== '1') rEl.value = au ? au : '';       // 직접 고치기 전에는 자동 휴게(휴게 적용일 이후)를 칸에 채워 보여 줌
+      if (rEl.dataset.m !== '1' && keep !== true) rEl.value = au ? au : '';       // 직접 고치기 전에는 자동 휴게(휴게 적용일 이후)를 칸에 채워 보여 줌
       const r = rEl.value.trim(), br = r === '' ? au : Math.max(0, +r || 0);
       el.textContent = min - br > 0 ? `${fmtH(min - br)} (전체 ${fmtH(min)} - 휴게 ${br}분)` : '휴게시간이 너무 깁니다';
     };
     ['kA', 'kB'].forEach(id => { const el = $('#' + id); if (el) el.oninput = upd; });
-    const kr = $('#kR'); kr.dataset.m = defBrk !== '' ? '1' : ''; kr.oninput = () => { kr.dataset.m = kr.value.trim() === '' ? '' : '1'; upd(); };   // 직접 넣으면 그 값 우선, 비우면 다시 자동
+    const kr = $('#kR'); kr.dataset.m = defBrk !== '' ? '1' : '';
+    kr.oninput = () => { kr.dataset.m = kr.value.trim() === '' ? '' : '1'; upd(kr.dataset.m !== '1'); };   // 직접 넣으면 그 값 우선. 지우는 중에는 자동값을 다시 채우지 않음(0을 입력할 수 있게)
+    kr.onchange = kr.onblur = () => upd();   // 칸을 벗어났을 때 비어 있으면 다시 자동값으로
     const ko = $('#kO'); if (ko) ko.onchange = upd;     // 추가근무로 바꾸면 자동 휴게 없음
     const mins = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
     $('#kAb').onclick = async () => { const v = await pickTime($('#kA').value || '09:00', '출근 시간', t => $('#kB').value && mins(t) >= mins($('#kB').value) ? '퇴근시간이 출근시간보다 빠릅니다' : '');
@@ -3378,6 +3380,20 @@ async function tabStaff() {
   const edit = async s => {
     const col = s ? s.color : COLORS[STAFF.length % COLORS.length];
     const curM = ymd(Date.now()).slice(0, 7), curC = s ? contractNow(s, curM) : null;
+    const monthFirst = curM + '-01', brkDef = monthFirst;                 // 새로 체크하면 이달 1일부터 적용 (새 직원도 같은 기본값)
+    setTimeout(() => {   // 휴게시간 사용 ↔ 적용 시작일 연동 + 안내 메시지
+      const fb = $('#fB'), ff = $('#fBf'), fm = $('#fBm'); if (!fb || !ff || !fm) return;
+      const say = () => {
+        if (!fb.checked) { fm.textContent = ''; return; }
+        const d = ff.value;
+        fm.textContent = !d ? '처음부터 모든 근무에 휴게시간을 적용합니다'
+          : d === monthFirst ? '이달부터 휴게시간을 적용합니다'
+          : `${d.slice(0, 4) === curM.slice(0, 4) ? '' : d.slice(0, 4) + '년 '}${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일부터 휴게시간을 적용합니다`;
+      };
+      fb.onchange = () => { if (fb.checked) { if (!ff.value) ff.value = monthFirst; } else ff.value = ''; say(); };   // 체크 → 이달부터 / 해제 → 날짜 비움
+      ff.oninput = ff.onchange = () => { if (ff.value) fb.checked = true; say(); };                                 // 날짜를 적으면 자동 체크
+      say();
+    }, 0);
     setTimeout(() => document.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => {
       $('#fC').value = b.dataset.pc; document.querySelectorAll('[data-pc]').forEach(x => x.classList.toggle('on', x === b)); }), 0);
     const v = await modal(`<h3>${s ? '직원 수정' : '직원 추가'}</h3>
@@ -3394,9 +3410,12 @@ async function tabStaff() {
       <label>색상</label><div class="pal">${PALETTE.map(([n, c]) => `<button type="button" class="pc ${c === col ? 'on' : ''}" data-pc="${c}" style="background:${c};color:${onC(c)}">${n}</button>`).join('')}</div>
       <input id="fC" type="color" value="${col}" style="height:40px;margin-top:6px">
       <label><input id="fB" type="checkbox" style="width:auto" ${!s || s.use_break !== 0 ? 'checked' : ''}> 휴게시간 사용</label>
-      <div class="muted" style="font-size:12px;margin:-2px 0 4px 22px">체크: 출근~퇴근 4시간 이상이면 30분(8시간 이상이면 1시간)을 빼고 급여 계산<br>체크 해제: 휴게 없이 근무한 시간 전부를 급여로 계산</div>
-      <label>휴게시간 적용 시작일</label><input id="fBf" type="date" value="${esc(s ? (s.break_from || '') : '')}">
-      <div class="muted" style="font-size:12px;margin:2px 0 4px">이 날짜부터 휴게시간을 빼고 계산합니다. 그 전 근무는 휴게 없이 전부 급여로 계산합니다 (기록에 휴게를 직접 적은 날은 적은 값 그대로). 비워 두면 처음부터 적용합니다.</div>
+      <label>휴게시간 적용 시작일</label><input id="fBf" type="date" value="${esc(s ? (s.break_from || '') : brkDef)}">
+      <div id="fBm" style="font-size:13.5px;font-weight:700;color:#1d6b3a;margin:6px 0 2px;min-height:18px"></div>
+      <div class="muted" style="font-size:12px;margin:0 0 6px;line-height:1.55">· <b>휴게시간 사용</b> 체크: 출근~퇴근 4시간 이상이면 30분(8시간 이상이면 1시간)을 빼고 급여 계산, 체크 해제: 휴게 없이 근무한 시간 전부를 급여로 계산합니다.<br>
+        · 새로 체크하면 <b>이달 1일</b>이 적용 시작일로 자동 입력됩니다. 날짜를 고치거나 직접 적으면 <b>휴게시간 사용</b>이 자동으로 체크됩니다.<br>
+        · <b>적용 시작일</b>부터 휴게시간을 빼고 계산하며, 그 전 근무는 휴게 없이 전부 급여로 계산합니다. 체크한 채 날짜를 비우면 처음부터 적용합니다.<br>
+        · 근무기록에 휴게를 직접 적은 날은 적은 값 그대로이고, 이미 확정한 급여명세서는 바뀌지 않습니다.</div>
       <label><input id="fA" type="checkbox" style="width:auto" ${!s || s.active ? 'checked' : ''}> 재직 중</label>`, '저장', () =>
       ({ id: s ? s.id : null, name: $('#fN').value, pin: $('#fP').value, wage: +$('#fW').value, phone: $('#fPh').value.trim(), email: $('#fEm').value.trim(), contract_date: $('#fCd').value, break_from: $('#fBf').value, color: $('#fC').value, active: $('#fA').checked, use_break: $('#fB').checked,
          contract: (() => { const k = $('#fK').value.trim(), mth = $('#fKm').value; const prev = s ? contractNow(s, mth) : null;
@@ -3405,10 +3424,6 @@ async function tabStaff() {
            return { month: mth, hours: k }; })() }));
     if (!v) return;
     const r = await run(() => api('/admin/staff', v)); if (!r) return;
-    if (s && (s.use_break !== 0) !== v.use_break && await modal(`<h3>휴게 설정을 바꿨습니다</h3>추가기록/수정에서 기록마다 따로 적어 둔 휴게시간은 <b>직원 설정보다 우선</b>합니다.<br>
-        ${esc(s.name)}의 기록에 적어 둔 휴게를 모두 지우고 <b>새 설정(${v.use_break ? '휴게 사용' : '휴게 없음'})</b>을 따르게 할까요?
-        <div class="muted" style="margin-top:6px;font-size:12.5px">이미 확정한 급여명세서는 바뀌지 않습니다. 필요하면 급여 탭에서 다시 확정하세요.</div>`, '지우고 새 설정 따르기', undefined, '그대로 두기'))
-      await run(() => api('/admin/staff/clearbrk', { id: s.id }));
     await renderAdmin();
     const sv = STAFF.find(x => s ? x.id === s.id : x.name === String(v.name).trim());
     if (sv && (sv.break_from || '') !== (v.break_from || ''))      // 서버가 예전 worker 라서 새 칸을 무시한 경우
