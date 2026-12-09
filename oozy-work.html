@@ -189,6 +189,7 @@ body.practice{background:#fff4e0}
 .pay td,.pay th{word-break:keep-all}.pay.t6{table-layout:fixed}.pay.t6 td,.pay.t6 th{font-size:12px;padding:5px 2px}
 .slip .tot td,.slip .tot th{font-size:15px;font-weight:700;background:#fff7e8}
 .slip table.dt{table-layout:fixed}.slip .dt td,.slip .dt th{font-size:13px;padding:6px 4px}.slip .dt td.gb{font-weight:700;background:#f1eeea;letter-spacing:1px}.slip .dt td.cl{text-align:left;font-size:12px;padding-left:6px}.slip .dt .sub th,.slip .dt .sub td{background:#faf8f5;font-weight:700}
+.dedbox{margin-top:10px;border-top:1px dashed #d9d2c9;padding-top:8px}.dedgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:6px 0}.dedgrid label{font-size:12.5px;margin:0}.dedgrid input{width:100%;box-sizing:border-box}.dedbox .dedbtn{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px}
 .stamp{display:inline-block;padding:3px 12px;border-radius:99px;font-size:13px;font-weight:700}
 .stamp.ok{background:#dcf3e5;color:var(--ok)}.stamp.wip{background:#fff1d6;color:#9a5c00}
 @media print{body>*:not(#print){display:none!important}#print{display:block}#print .slip{box-shadow:none;border-radius:0;max-width:none;padding:10px}}
@@ -265,6 +266,8 @@ body.practice{background:#fff4e0}
 // 2026-11-21 : 수도요금 나누기(/water) — 달마다 교촌 계기값(읽은 날짜 rd)·고지서 사용기간·사용량·금액 저장
 // 2026-11-10 : 근무 구분 '식사' (휴게를 명세서에 '식사시간 N분'으로 표시)
 // 2026-12-10 : 계약날짜 이전 주는 주휴수당 없음 (계약날짜가 있는 직원만)
+// 2026-12-10 : 주휴 기준 = 계약시간과 그 주 실근무 중 적은 쪽 (실근무가 계약보다 적은 주는 실근무로)
+// 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-11-09 : 지출분석 월세(rent)·부가가치세(vat) 저장
 // 2026-11-08 : 지출분석(/cost) — 달마다 본사 주문·전기세·수도세·추가 항목 저장, 그 달 급여 합계
 // 필요한 설정
@@ -498,6 +501,10 @@ async function computePay(env, month, onlyId) {
   const sched = (await env.DB.prepare('SELECT staff_id,start FROM schedule WHERE start>=? AND start<?' + one).bind(wFrom, wTo).all()).results;
   const lastWork = (await env.DB.prepare("SELECT staff_id, MAX(start) t FROM punch WHERE status='done'" + one + " GROUP BY staff_id").all()).results;
   const nowT = Date.now(), otW = await otWageOf(env), eduW = await wageSet(env, 'edu_wage'), evtW = await wageSet(env, 'evt_wage');
+  const DED_KEYS = ['pension', 'health', 'employ', 'accident'];                       // 공제 항목: 국민연금 · 건강보험(장기요양 포함) · 고용보험 · 산재보험
+  const dedRows = (await env.DB.prepare('SELECT k, v FROM settings WHERE k LIKE ?').bind('ded:' + y + '-' + String(mo).padStart(2, '0') + ':%').all()).results;
+  const dedOf = sid => { const r = dedRows.find(x => x.k === 'ded:' + y + '-' + String(mo).padStart(2, '0') + ':' + sid); let d = {}; try { d = r ? JSON.parse(r.v) : {}; } catch (e) { }
+    const o = {}; DED_KEYS.forEach(k => { o[k] = d[k] != null && Number.isFinite(+d[k]) ? Math.max(0, Math.round(+d[k])) : null; }); return o; };
   const contracts = (await env.DB.prepare('SELECT * FROM contract' + (onlyId ? ' WHERE staff_id=' + (+onlyId) : '') + ' ORDER BY month').all()).results;
   const contractAt = (sid, ym) => { let c = null; contracts.forEach(r => { if (r.staff_id === sid && r.month <= ym) c = r; }); return c; };
   const out = staff.map(s => {
@@ -526,22 +533,24 @@ async function computePay(env, month, onlyId) {
       const worked = new Set(mine.filter(r => r.start >= w && r.start < we).map(r => dayStart(r.start)));
       const planned = [...new Set(sched.filter(r => r.staff_id === s.id && r.start >= w && r.start < we).map(r => dayStart(r.start)))];
       const missed = planned.filter(d => d < nowT && !worked.has(d)).length;
-      // 주휴 기준 시간: 그 주(일요일이 속한 달)의 주 계약시간, 없으면 실제 근무시간
+      // 주휴 기준 시간: 그 주의 주 계약시간과 실제 근무시간(추가근무 제외) 중 적은 쪽. 계약시간이 없으면 실제 근무시간
       const c = contractAt(s.id, new Date(sun + KST).toISOString().slice(0, 7));
-      const base = c ? c.weekly_min : mins, basis = c ? 'contract' : 'actual';
+      const useAct = !c || mins < c.weekly_min;
+      const base = useAct ? mins : c.weekly_min, basis = useAct ? 'actual' : 'contract';
       let reason = '';
       if (we > nowT) reason = '이번 주 진행 중 (주가 끝나면 계산)';
-      else if (base < WEEK_LIMIT_MIN) reason = c ? `주 15시간 미만 계약 (계약 주 ${+(base / 60).toFixed(1)}시간)` : `주 15시간 미만 (실근무 ${+(mins / 60).toFixed(1)}시간)`;
+      else if (base < WEEK_LIMIT_MIN) reason = !useAct ? `주 15시간 미만 계약 (계약 주 ${+(base / 60).toFixed(1)}시간)` : `주 15시간 미만 (실근무 ${+(mins / 60).toFixed(1)}시간)`;
       else if (missed) reason = `예정일 결근 ${missed}일`;
       else if ((!s.active || s.deleted) && lw < we) reason = '퇴사 (다음 주 근로 없음)';
       const ok = !reason, amount = ok ? Math.floor(Math.min(base, 40 * 60) / (40 * 60) * 8 * s.wage) : 0;
-      juhuWeeks.push({ week: w, minutes: mins, base, basis, ok, reason, amount }); juhu += amount;
+      juhuWeeks.push({ week: w, minutes: mins, base, basis, contract: c ? c.weekly_min : null, ok, reason, amount }); juhu += amount;
     }
     juhuWeeks.sort((a, b) => a.week - b.week);
     const days = new Set(shifts.map(x => dayStart(x.start))).size;
     const overWeeks = Object.entries(weeks).filter(([, v]) => v >= WEEK_LIMIT_MIN).map(([w, v]) => ({ week: +w, minutes: v }));
     const pc = pending.find(x => x.staff_id === s.id);
-    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, pay: basePay + otPay + eduPay + evtPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + juhu, shifts, overWeeks, unresolved: pc ? pc.c : 0 };
+    const ded = dedOf(s.id), dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
+    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, pay: basePay + otPay + eduPay + evtPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + juhu, ded, dedTotal, shifts, overWeeks, unresolved: pc ? pc.c : 0 };
   }).filter(x => onlyId || x.shifts.length || x.unresolved || x.active || x.juhu);
   return { month: `${y}-${String(mo).padStart(2, '0')}`, staff: out };
 }
@@ -559,7 +568,7 @@ async function payFixed(env, month, onlyId) {
   const out = r.staff.map(live => {
     const c = snaps[live.id]; if (!c) return live;
     const same = c.d.payTotal != null ? live.payTotal : live.pay;
-    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, changed: same !== slipTotal(c.d), unresolved: live.unresolved });
+    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
   });
   Object.keys(snaps).forEach(sid => { if (!out.some(x => x.id === +sid)) out.push(Object.assign({}, snaps[sid].d, { id: +sid, confirmedAt: snaps[sid].at, fixed: true, changed: false })); });   // 확정 뒤 기록이 지워져 계산 대상에서 빠진 직원도 확정본은 보여 줌
   r.staff = out;
@@ -1400,6 +1409,23 @@ async function route(req, env) {
     return json({ ok: true });
   }
 
+  // 공제(보험료): 달마다 직원별로 저장. 모두 비우면 지움. 확정한 달은 '다시 확정'을 눌러야 명세서에 반영됨
+  if (p === '/admin/deduct' && m === 'POST') {
+    const month = String(b.month || '').trim(), sid = +b.staff_id;
+    if (!/^\d{4}-\d{2}$/.test(month) || !sid) return err('잘못된 요청입니다.');
+    const d = {};
+    for (const k of ['pension', 'health', 'employ', 'accident']) {
+      const v = (b.ded || {})[k];
+      if (v === '' || v == null) { d[k] = null; continue; }
+      const n = Math.round(+v);
+      if (!(n >= 0 && n <= 1e8)) return err('공제 금액을 확인하세요 (0원 이상).');
+      d[k] = n;
+    }
+    const key = 'ded:' + month + ':' + sid;
+    if (Object.values(d).every(v => v == null)) await env.DB.prepare('DELETE FROM settings WHERE k=?').bind(key).run();
+    else await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(key, JSON.stringify(d)).run();
+    return json({ ok: true, ded: d });
+  }
   if (p === '/admin/pay' && m === 'GET') {
     const r = await payFixed(env, url.searchParams.get('month'));      // 확정된 직원은 확정 때 저장한 금액 그대로, 나머지는 현재 기록으로 계산
     if (r.error) return err(r.error);
@@ -2787,6 +2813,7 @@ async function tabPay() {
   const confAt = PAY.staff.map(s => s.confirmedAt).filter(Boolean).sort().pop();
   const unres = PAY.staff.reduce((a, s) => a + s.unresolved, 0);
   const chg = PAY.staff.filter(s => s.confirmedAt && s.changed);   // 확정 뒤 현재 계산값이 달라진 직원
+  const NEWM = slipIsNew(PAY.month), shownTot = s => NEWM ? totOf(s) - (s.dedTotal || 0) : totOf(s), shownLive = s => NEWM ? s.liveTotal - (s.liveDedTotal || 0) : s.liveTotal;   // 새 양식 달: 실지급액(지급 − 공제)으로 비교
   $('#paybody').innerHTML = `<div class="card wagecard"><b>시급 설정</b>
       <div class="wrow"><span>기본근무 시급</span><span class="wi"><input type="number" id="bsW" inputmode="numeric" step="10" min="0" placeholder="${SET.minWage || 10320}" value="${SET.baseWage || SET.minWage || 10320}">원<button type="button" class="sm" id="bsMin">법정시급</button></span></div>
       <div class="muted" style="font-size:12px">기본은 법정 최저시급 ${won(SET.minWage || 10320)}입니다. 저장하면 <b>모든 직원의 시급</b>이 이 금액으로 바뀌고, 새 직원도 이 금액으로 등록됩니다. (한 사람만 다르게 하려면 저장 뒤 직원 탭에서 고치세요)</div>
@@ -2804,7 +2831,7 @@ async function tabPay() {
         ${confAt ? '<button class="sm" id="pKakao">카톡 안내문</button><button class="sm" id="pUnconf">확정 취소</button>' : ''}
       </div>
       <div class="muted" style="margin-top:6px">확정하면 알바가 자기 PIN으로 로그인해 <b>확정급여</b>에서 본인 명세서만 볼 수 있습니다.</div>
-      ${chg.length ? `<div class="warnlist" style="margin-top:8px">확정 뒤 설정·기록이 바뀌어 현재 계산과 다른 직원이 있습니다. 화면과 명세서에는 <b>확정 금액</b>이 표시됩니다.<br>${chg.map(s => `${esc(s.name)} 확정 ${won(totOf(s))} → 현재 계산 ${won(s.liveTotal)}`).join('<br>')}<br><span class="muted">현재 계산 값으로 바꾸려면 '다시 확정'을 누르세요.</span></div>` : ''}</div>` +
+      ${chg.length ? `<div class="warnlist" style="margin-top:8px">확정 뒤 설정·기록이 바뀌어 현재 계산과 다른 직원이 있습니다. 화면과 명세서에는 <b>확정 금액</b>이 표시됩니다.<br>${chg.map(s => `${esc(s.name)} 확정 ${won(shownTot(s))} → 현재 계산 ${won(shownLive(s))}`).join('<br>')}<br><span class="muted">현재 계산 값으로 바꾸려면 '다시 확정'을 누르세요.</span></div>` : ''}</div>` +
     PAY.staff.map(s => `<div class="card" style="border-left:5px solid ${s.color}">
       <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${s.changed ? ' <span class="badge warn">현재 계산과 다름</span>' : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
       <table class="pay t6" style="margin-top:6px"><tr><th>근로일수</th><th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th><th>시급</th></tr>
@@ -2813,6 +2840,11 @@ async function tabPay() {
       <tr class="calc">${payItems(s).map(x => `<td>${x.min ? `${hrsTxt(x.min)}<br>× ${won(x.w)}` : '-'}</td>`).join('')}<td>${(n => n ? n + '주' : '-')((s.juhuWeeks || []).filter(w => w.ok).length)}</td><td>합계</td></tr>
       <tr>${payItems(s).map(x => `<td>${x.amt ? won(x.amt) : '0원'}</td>`).join('')}<td>${won(s.juhu || 0)}${juhuWhy(s)}</td><td><b>${won(totOf(s))}</b></td></tr></table>
       ${(s.juhuWeeks || []).length ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.6"><b>주휴수당</b><br>${juhuTxt(s).join('<br>')}</div>` : ''}
+      ${NEWM ? (() => { const dv = s.liveDed || s.ded || {}, lt = s.liveTotal != null ? s.liveTotal : totOf(s), ld = s.liveDedTotal != null ? s.liveDedTotal : (s.dedTotal || 0);
+        return `<div class="dedbox" data-dedbox="${s.id}"><b>공제 (보험료)</b> <span class="muted" style="font-size:12px">${PAY.month}분 · 명세서 세부내역의 공제에 들어갑니다</span>
+        <div class="dedgrid">${DEDUCT_NAMES.map((n, i) => `<div><label>${n}${i === 1 ? ' <span class="muted">(장기요양 포함)</span>' : ''}</label><input type="number" inputmode="numeric" min="0" step="10" data-dk="${DED_KEYS[i]}" placeholder="0" value="${dv[DED_KEYS[i]] != null ? dv[DED_KEYS[i]] : ''}"></div>`).join('')}</div>
+        <div class="dedbtn"><button class="sm" data-dauto="${s.id}">자동 계산</button><button class="sm pri" data-dsave="${s.id}">공제 저장</button><span class="muted" style="font-size:12px" data-dsum="${s.id}">공제 ${won(ld)} · 실지급액 ${won(lt - ld)}</span></div>
+        <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.6">자동 계산은 4칸이 모두 비어 있을 때만 됩니다 (월 지급액 ${won(lt)} 기준 2026년 요율 어림값, 입력한 값은 덮어쓰지 않음). 실제 고지서 금액과 다르면 고쳐서 저장하세요. 산재보험은 근로자 부담이 없어 0원입니다.${s.confirmedAt ? '<br>확정한 달은 저장 뒤 <b>다시 확정</b>을 눌러야 명세서에 반영됩니다.' : ''}</div></div>`; })() : ''}
       ${s.unresolved ? `<div class="warnlist" style="background:#fde3e3">⚠ 퇴근누락/근무중 기록 ${s.unresolved}건이 계산에서 빠졌습니다. 기록 탭에서 정리하세요.</div>` : ''}
       <div style="margin-top:10px"><button class="sm" data-wl="${s.id}">📋 근무내역</button></div>
       <div class="slip wlin" id="wl${s.id}" hidden></div>
@@ -2835,6 +2867,24 @@ async function tabPay() {
     }
     if (await run(() => api('/admin/settings', body))) { toast('시급을 저장했습니다'); tabPay(); }
   };
+  document.querySelectorAll('[data-dedbox]').forEach(box => {             // 공제(보험료) 입력
+    const sid = +box.dataset.dedbox, s = PAY.staff.find(x => x.id === sid), ins = [...box.querySelectorAll('[data-dk]')], au = box.querySelector('[data-dauto]');
+    const lt = s.liveTotal != null ? s.liveTotal : totOf(s);
+    const sync = () => {
+      au.disabled = ins.some(i => i.value.trim() !== '');                    // 입력값이 하나라도 있으면 자동 계산 안 됨
+      const tot = ins.reduce((a, i) => a + (+i.value || 0), 0);
+      box.querySelector('[data-dsum]').textContent = `공제 ${won(tot)} · 실지급액 ${won(lt - tot)}`;
+    };
+    ins.forEach(i => i.oninput = sync); sync();
+    au.onclick = () => {
+      if (ins.some(i => i.value.trim() !== '')) return toast('입력된 값이 있으면 자동 계산하지 않습니다. 모두 지우면 계산할 수 있습니다');
+      const a = insAuto(lt); ins.forEach(i => { i.value = a[i.dataset.dk]; }); sync(); toast('어림값을 채웠습니다. 확인하고 [공제 저장]을 누르세요');
+    };
+    box.querySelector('[data-dsave]').onclick = async () => {
+      const ded = {}; for (const i of ins) { const v = i.value.trim(); if (v !== '' && !(+v >= 0)) return toast('공제 금액을 확인하세요'); ded[i.dataset.dk] = v === '' ? null : Math.round(+v); }
+      if (await run(() => api('/admin/deduct', { month: PAY.month, staff_id: sid, ded }))) { toast('공제를 저장했습니다'); tabPay(); }
+    };
+  });
   document.querySelectorAll('[data-wl]').forEach(b => b.onclick = () => {
     const s = PAY.staff.find(x => x.id === +b.dataset.wl), box = $('#wl' + s.id);
     if (!box.hidden) { box.hidden = true; b.textContent = '📋 근무내역'; return; }
@@ -2845,7 +2895,7 @@ async function tabPay() {
   $('#pPdfAll').onclick = () => allSlipsPdf(PAY);
   $('#pConfirm').onclick = async () => {
     const ok = await modal(`<h3>${PAY.month} ${confAt ? '급여 다시 확정' : '급여 확정'}</h3>${confAt ? '이미 확정된 달입니다. <b>다시 확정하면 지금 설정·기록 기준으로 금액이 새로 계산</b>되어 확정본이 바뀝니다.' : '지금 계산된 금액으로 명세서를 확정합니다.'} 알바는 자기 화면의 <b>확정급여</b>에서 본인 것만 볼 수 있습니다.
-      ${confAt && chg.length ? `<div class="warnlist" style="background:#fff3cd;margin-top:6px">바뀌는 금액<br>${chg.map(s => `${esc(s.name)} ${won(totOf(s))} → ${won(s.liveTotal)}`).join('<br>')}</div>` : ''}
+      ${confAt && chg.length ? `<div class="warnlist" style="background:#fff3cd;margin-top:6px">바뀌는 금액<br>${chg.map(s => `${esc(s.name)} ${won(shownTot(s))} → ${won(shownLive(s))}`).join('<br>')}</div>` : ''}
       ${unres ? `<div class="warnlist" style="background:#fde3e3">⚠ 퇴근누락/근무중 기록 ${unres}건이 빠져 있습니다. 먼저 정리하는 것이 좋습니다.</div>` : ''}
       <div class="muted" style="margin-top:6px">나중에 기록을 고치면 '다시 확정'을 눌러야 알바 화면에 반영됩니다.</div>`, '확정');
     if (!ok) return;
@@ -2887,7 +2937,7 @@ const payItems = s => [
 const kindOf = x => x.kind || (x.ot ? 'ot' : 'base');
 const baseOf = s => s.basePay != null ? s.basePay : s.pay;          // 기본급 (추가근무수당 제외)
 const totOf = s => s.payTotal != null ? s.payTotal : s.pay;          // 월 급여 = 기본급 + 주휴수당 (예전 확정본은 기본급만)
-const juhuTxt = s => (s.juhuWeeks || []).map(w => `${mdw(w.week)}~${mdw(w.week + 6 * DAY).replace(/\(.\)/, '')} 주 · 실근무 ${fmtH(w.minutes)}${w.basis === 'contract' ? ` · 계약 ${fmtH(w.base)}` : ' · 계약시간 없음(실근무 기준)'} → ${w.ok ? won(w.amount) : '없음 (' + w.reason + ')'}`);
+const juhuTxt = s => (s.juhuWeeks || []).map(w => `${mdw(w.week)}~${mdw(w.week + 6 * DAY).replace(/\(.\)/, '')} 주 · 실근무 ${fmtH(w.minutes)}${/계약일/.test(w.reason || '') ? '' : w.basis === 'contract' ? ` · 계약 ${fmtH(w.base)}` : w.contract != null ? ` · 계약 ${fmtH(w.contract)} (실근무가 적어 실근무 기준)` : ' · 계약시간 없음(실근무 기준)'} → ${w.ok ? won(w.amount) : '없음 (' + w.reason + ')'}`);
 function workListHTML(s, check = true) {
   return `<h3>근무 내역 (${s.shifts.length}회)</h3><table class="wl"><colgroup><col style="width:15%"><col style="width:24%"><col style="width:14%"><col style="width:32%"><col style="width:15%"></colgroup><tr><th>날짜</th><th>출퇴근</th><th>휴게</th><th>구분</th><th>기타</th></tr>
     ${s.shifts.map(x => { const kd = kindOf(x), rest = tagArr(x).filter(t => t !== KN[kd] && t !== '식사').map(t => t.startsWith('기타') ? (t.slice(3) || '기타') : t).join(', ');
@@ -2901,11 +2951,15 @@ function workListHTML(s, check = true) {
 // 10·11월분은 예전 양식 그대로 (확정 때 저장한 내용을 예전 모양으로 그림). 이 달부터 새 양식
 const SLIP_NEW_FROM = '2026-12';
 const slipIsNew = month => String(month || '') >= SLIP_NEW_FROM;
-const DEDUCT_NAMES = ['국민연금', '건강보험', '고용보험', '산재보험'];      // 공제 항목 (지금은 모두 0원)
+const DEDUCT_NAMES = ['국민연금', '건강보험', '고용보험', '산재보험'];      // 공제 항목 (달마다 급여 탭에서 입력)
+const DED_KEYS = ['pension', 'health', 'employ', 'accident'];
+// 보험료 자동 계산 (2026년 근로자 부담 어림값, 월 지급액 기준). 요율이 바뀌면 여기만 고치세요. 건강보험 칸에는 장기요양보험료를 합쳐 넣음. 산재보험은 근로자 부담 없음(0)
+const INS_RATE = { pension: 0.0475, health: 0.03595, ltc: 0.004724, employ: 0.009 };
+const insAuto = base => { const t = n => Math.floor(n / 10) * 10; return { pension: t(Math.floor(base / 1000) * 1000 * INS_RATE.pension), health: t(base * INS_RATE.health) + t(base * INS_RATE.ltc), employ: t(base * INS_RATE.employ), accident: 0 }; };
 function slipDetail(s) {
   const it = n => payItems(s).find(x => x.n === n) || { n, min: 0, w: s.wage, amt: 0 };
   const hrs = x => x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-';
-  const juhuCalc = (s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${(Math.min(w.base != null ? w.base : w.minutes, 2400) / 60).toFixed(1)}h ÷ 40 × 8h × ${won(s.wage)}`).join('<br>') || '-';
+  const juhuCalc = (s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${hmTxt(Math.min(w.base != null ? w.base : w.minutes, 2400))} ÷ 40시간 × 8시간 × ${won(s.wage)}`).join('<br>') || '-';
   const evt = it('행사');                                                  // 기타 = 행사 시간으로 계산하던 금액
   const pay = [
     { n: '기본급', c: hrs(it('기본급')), a: it('기본급').amt },
@@ -2914,7 +2968,8 @@ function slipDetail(s) {
     { n: '주휴수당', c: juhuCalc, a: s.juhu || 0, left: 1 },
     { n: '기타', c: evt.min ? '행사 ' + hrs(evt) : '-', a: evt.amt },
   ];
-  const ded = DEDUCT_NAMES.map(n => ({ n, c: '-', a: 0 }));
+  const dd = s.ded || {};                                                  // 공제: 달마다 급여 탭에서 입력한 보험료 (비어 있으면 0원)
+  const ded = DEDUCT_NAMES.map((n, i) => { const a = dd[DED_KEYS[i]] || 0; return { n, c: a ? '월 보험료' : '-', a }; });
   const payT = totOf(s), dedT = ded.reduce((a, x) => a + x.a, 0);
   return { pay, ded, payT, dedT, net: payT - dedT };
 }
@@ -2937,7 +2992,7 @@ function slipHTML(s, month, label) {
     <tr><td>${s.days}일</td><td style="white-space:nowrap">${(m => m == null ? '-' : '주 ' + fmtH(m))(ctrMin(s, month))}</td><td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td><td>${won(s.wage)}</td></tr></table>
     ${slipIsNew(month) ? slipDetailHTML(s) : `<h3>지급 내역</h3><table><tr><th>항목</th><th>급여계산</th><th>금액</th></tr>
     ${payItems(s).map(x => `<tr><td>${x.n}</td><td>${x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-'}</td><td>${won(x.amt)}</td></tr>`).join('')}
-    <tr><td>주휴수당</td><td style="font-size:12px;text-align:left">${(s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${(Math.min(w.base != null ? w.base : w.minutes, 2400) / 60).toFixed(1)}h ÷ 40 × 8h × ${won(s.wage)}`).join('<br>') || '-'}</td><td>${won(s.juhu || 0)}</td></tr>
+    <tr><td>주휴수당</td><td style="font-size:12px;text-align:left">${(s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${hmTxt(Math.min(w.base != null ? w.base : w.minutes, 2400))} ÷ 40시간 × 8시간 × ${won(s.wage)}`).join('<br>') || '-'}</td><td>${won(s.juhu || 0)}</td></tr>
     <tr><td>공제</td><td>-</td><td>0원</td></tr>
     <tr class="tot"><th colspan="2">지급액</th><td>${won(totOf(s))}</td></tr></table>`}
     ${workListHTML(s, false)}
@@ -3251,7 +3306,7 @@ function tabBackup() {
 function ctrMin(s, ym) {
   const st = (typeof STAFF !== 'undefined' && STAFF || []).find(x => x.id === s.id);
   const c = st ? contractNow(st, ym) : null; if (c) return c.min;
-  const w = (s.juhuWeeks || []).filter(x => x.basis === 'contract').pop(); return w ? w.base : null;
+  const w = (s.juhuWeeks || []).filter(x => x.contract != null || x.basis === 'contract').pop(); return w ? (w.contract != null ? w.contract : w.base) : null;
 }
 const ctrTxt = (s, ym) => { const m = ctrMin(s, ym); return m == null ? '<span class="muted">없음</span>' : '주 ' + fmtH(m); };
 const ctrLbl = (s, ym) => { const m = ctrMin(s, ym); return m == null ? '계약시간 없음' : '주당 계약 ' + fmtH(m); };
