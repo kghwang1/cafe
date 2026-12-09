@@ -188,6 +188,7 @@ body.practice{background:#fff4e0}
 .slip table.t6{table-layout:fixed}.slip .t6 td,.slip .t6 th{font-size:12px;padding:5px 2px}
 .pay td,.pay th{word-break:keep-all}.pay.t6{table-layout:fixed}.pay.t6 td,.pay.t6 th{font-size:12px;padding:5px 2px}
 .slip .tot td,.slip .tot th{font-size:15px;font-weight:700;background:#fff7e8}
+.slip table.dt{table-layout:fixed}.slip .dt td,.slip .dt th{font-size:13px;padding:6px 4px}.slip .dt td.gb{font-weight:700;background:#f1eeea;letter-spacing:1px}.slip .dt td.cl{text-align:left;font-size:12px;padding-left:6px}.slip .dt .sub th,.slip .dt .sub td{background:#faf8f5;font-weight:700}
 .stamp{display:inline-block;padding:3px 12px;border-radius:99px;font-size:13px;font-weight:700}
 .stamp.ok{background:#dcf3e5;color:var(--ok)}.stamp.wip{background:#fff1d6;color:#9a5c00}
 @media print{body>*:not(#print){display:none!important}#print{display:block}#print .slip{box-shadow:none;border-radius:0;max-width:none;padding:10px}}
@@ -2893,17 +2894,49 @@ function workListHTML(s, check = true) {
       return `<tr class="tot"><th colspan="2">합계 (휴게 제외)</th><td colspan="3" style="text-align:left;white-space:nowrap;font-size:12.5px"><b>${['base', 'edu', 'evt', 'ot'].filter(k => sum(k)).map(k => `${KN[k]} ${hmTxt(sum(k))}`).join(',&nbsp; ')}</b></td></tr></table>
       ${check ? '' : '<!--'}<p style="font-size:12px;margin-top:6px;color:${ok ? '#2e7d32' : '#d32f2f'}">${ok ? '✓ 근무 내역의 구분별 합계가 지급 내역의 시간과 같습니다.' : '⚠ 지급 내역의 시간과 근무 내역 합계가 다릅니다. 관리자에게 문의하세요.'}</p>${check ? '' : '-->'}`; })() : '</table>'}`;
 }
+// ===== 임금 명세서 새 양식 (2026-12월분부터): 세부내역 표 = 구분 · 항목 · 계산 · 금액 (지급 / 공제) =====
+// 10·11월분은 예전 양식 그대로 (확정 때 저장한 내용을 예전 모양으로 그림). 이 달부터 새 양식
+const SLIP_NEW_FROM = '2026-12';
+const slipIsNew = month => String(month || '') >= SLIP_NEW_FROM;
+const DEDUCT_NAMES = ['국민연금', '건강보험', '고용보험', '산재보험'];      // 공제 항목 (지금은 모두 0원)
+function slipDetail(s) {
+  const it = n => payItems(s).find(x => x.n === n) || { n, min: 0, w: s.wage, amt: 0 };
+  const hrs = x => x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-';
+  const juhuCalc = (s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${(Math.min(w.base != null ? w.base : w.minutes, 2400) / 60).toFixed(1)}h ÷ 40 × 8h × ${won(s.wage)}`).join('<br>') || '-';
+  const evt = it('행사');                                                  // 기타 = 행사 시간으로 계산하던 금액
+  const pay = [
+    { n: '기본급', c: hrs(it('기본급')), a: it('기본급').amt },
+    { n: '추가', c: hrs(it('추가')), a: it('추가').amt },
+    { n: '교육', c: hrs(it('교육')), a: it('교육').amt },
+    { n: '주휴수당', c: juhuCalc, a: s.juhu || 0, left: 1 },
+    { n: '기타', c: evt.min ? '행사 ' + hrs(evt) : '-', a: evt.amt },
+  ];
+  const ded = DEDUCT_NAMES.map(n => ({ n, c: '-', a: 0 }));
+  const payT = totOf(s), dedT = ded.reduce((a, x) => a + x.a, 0);
+  return { pay, ded, payT, dedT, net: payT - dedT };
+}
+function slipDetailHTML(s) {
+  const d = slipDetail(s);
+  const row = (x, g) => `<tr>${g || ''}<td>${x.n}</td><td${x.left ? ' class="cl"' : ''}>${x.c}</td><td>${won(x.a)}</td></tr>`;
+  return `<h3>세부내역</h3><table class="dt"><colgroup><col style="width:13%"><col style="width:19%"><col style="width:46%"><col style="width:22%"></colgroup>
+    <tr><th>구분</th><th>항목</th><th>계산</th><th>금액</th></tr>
+    ${d.pay.map((x, i) => row(x, i ? '' : `<td class="gb" rowspan="${d.pay.length}">지급</td>`)).join('')}
+    ${d.ded.map((x, i) => row(x, i ? '' : `<td class="gb" rowspan="${d.ded.length}">공제</td>`)).join('')}
+    <tr class="sub"><th colspan="3">지급합계</th><td>${won(d.payT)}</td></tr>
+    <tr class="sub"><th colspan="3">공제합계</th><td>${won(d.dedT)}</td></tr>
+    <tr class="tot"><th colspan="3">실지급액</th><td>${won(d.net)}</td></tr></table>`;
+}
 function slipHTML(s, month, label) {
   return `<div class="slip"><h2>( ${+month.slice(5, 7)} 월 ) 임금 명세서</h2>
     ${label ? `<div style="text-align:center;margin:-8px 0 12px">${label}</div>` : ''}
     <div class="meta"><span>직원명: <b>${esc(s.name)}</b> 님</span><span style="margin-left:auto;color:#666;font-size:12.5px">${month.slice(0, 4)}년 ${+month.slice(5, 7)}월분</span></div>
     <table class="t6"><tr><th>근로일수</th><th>계약시간</th><th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th><th>시급</th></tr>
     <tr><td>${s.days}일</td><td style="white-space:nowrap">${(m => m == null ? '-' : '주 ' + fmtH(m))(ctrMin(s, month))}</td><td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td><td>${won(s.wage)}</td></tr></table>
-    <h3>지급 내역</h3><table><tr><th>항목</th><th>급여계산</th><th>금액</th></tr>
+    ${slipIsNew(month) ? slipDetailHTML(s) : `<h3>지급 내역</h3><table><tr><th>항목</th><th>급여계산</th><th>금액</th></tr>
     ${payItems(s).map(x => `<tr><td>${x.n}</td><td>${x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-'}</td><td>${won(x.amt)}</td></tr>`).join('')}
     <tr><td>주휴수당</td><td style="font-size:12px;text-align:left">${(s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${(Math.min(w.base != null ? w.base : w.minutes, 2400) / 60).toFixed(1)}h ÷ 40 × 8h × ${won(s.wage)}`).join('<br>') || '-'}</td><td>${won(s.juhu || 0)}</td></tr>
     <tr><td>공제</td><td>-</td><td>0원</td></tr>
-    <tr class="tot"><th colspan="2">지급액</th><td>${won(totOf(s))}</td></tr></table>
+    <tr class="tot"><th colspan="2">지급액</th><td>${won(totOf(s))}</td></tr></table>`}
     ${workListHTML(s, false)}
     ${s.unresolved ? `<p style="color:#d32f2f;margin-top:10px">※ 퇴근누락·근무중 기록 ${s.unresolved}건은 포함되지 않았습니다.</p>` : ''}
     <p style="margin-top:20px;text-align:right;font-size:12.5px;color:#666">발행일: ${ymd(Date.now())}</p>
@@ -2919,9 +2952,17 @@ function slipText(s, month, full) {
   const L = [head, '', `근로일수 ${s.days}일 · 총 근로 ${fmtH(s.total)} · 휴게 ${fmtH(s.brk)} · 유급 ${fmtH(s.paid)} · 시급 ${won(s.wage)}원`];
   const m = ctrMin(s, month); if (m != null) L.push(`계약시간 주 ${fmtH(m)}`);
   L.push('');
+  if (slipIsNew(month)) {                                                // 새 양식: 세부내역 (지급 · 공제)
+    const d = slipDetail(s);
+    L.push('[세부내역]', '지급');
+    d.pay.filter(x => x.a || x.c !== '-').forEach(x => L.push(`  ${x.n}: ${x.n === '주휴수당' ? '' : x.c.replace(/<br>/g, ' / ') + ' = '}${won(x.a)}`));
+    L.push('공제'); d.ded.forEach(x => L.push(`  ${x.n}: ${won(x.a)}`));
+    L.push(`지급합계: ${won(d.payT)}`, `공제합계: ${won(d.dedT)}`, `실지급액: ${won(d.net)}`);
+  } else {
   payItems(s).filter(x => x.amt || x.min).forEach(x => L.push(`${x.n}: ${hrsTxt(x.min)} × ${won(x.w)}원 = ${won(x.amt)}원`));
   if (s.juhu) L.push(`주휴수당: ${won(s.juhu)}원`);
   L.push('공제: 0원', `지급액: ${won(totOf(s))}원`);
+  }
   if (s.unresolved) L.push('', `※ 퇴근누락·근무중 기록 ${s.unresolved}건은 포함되지 않았습니다.`);
   if (!s.confirmedAt) L.push('', '※ 아직 확정 전 금액입니다. 확정되면 달라질 수 있습니다.');
   return L.join('\n');
