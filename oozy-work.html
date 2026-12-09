@@ -264,6 +264,7 @@ body.practice{background:#fff4e0}
 // 2026-11-24 : 전기요금(/elec) 고지서 기록, 지출분석 전기세·수도세 비우면 null(자동)
 // 2026-11-21 : 수도요금 나누기(/water) — 달마다 교촌 계기값(읽은 날짜 rd)·고지서 사용기간·사용량·금액 저장
 // 2026-11-10 : 근무 구분 '식사' (휴게를 명세서에 '식사시간 N분'으로 표시)
+// 2026-12-10 : 계약날짜 이전 주는 주휴수당 없음 (계약날짜가 있는 직원만)
 // 2026-11-09 : 지출분석 월세(rent)·부가가치세(vat) 저장
 // 2026-11-08 : 지출분석(/cost) — 달마다 본사 주문·전기세·수도세·추가 항목 저장, 그 달 급여 합계
 // 필요한 설정
@@ -520,6 +521,8 @@ async function computePay(env, month, onlyId) {
     for (const [wk, mins] of Object.entries(weeks)) {
       const w = +wk, we = w + 7 * DAY, sun = we - DAY;
       if (sun < from || sun >= to) continue;
+      const cdTs = s.contract_date && /^\d{4}-\d{2}-\d{2}$/.test(s.contract_date) ? Date.UTC(+s.contract_date.slice(0, 4), +s.contract_date.slice(5, 7) - 1, +s.contract_date.slice(8, 10)) - KST : 0;   // 계약날짜: 이 날짜보다 앞선 주(주 전체가 계약 전)는 주휴수당 없음
+      if (cdTs && we <= cdTs) { juhuWeeks.push({ week: w, minutes: weeks[wk], base: weeks[wk], basis: 'actual', ok: false, reason: `계약일(${+s.contract_date.slice(5, 7)}/${+s.contract_date.slice(8, 10)}) 이전 주`, amount: 0 }); continue; }
       const worked = new Set(mine.filter(r => r.start >= w && r.start < we).map(r => dayStart(r.start)));
       const planned = [...new Set(sched.filter(r => r.staff_id === s.id && r.start >= w && r.start < we).map(r => dayStart(r.start)))];
       const missed = planned.filter(d => d < nowT && !worked.has(d)).length;
