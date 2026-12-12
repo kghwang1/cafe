@@ -200,6 +200,7 @@ body.practice{background:#fff4e0}
 .recrow .rtimes{display:flex;align-items:center;gap:6px}.recrow .rtimes .tbtn{flex:1;text-align:center}
 .recrow .rt.ghost{color:#aaa49d!important;background:#f3f1ee;border-style:dashed}.recrow .rt.ghost span{color:#aaa49d!important}
 .recrow .rfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:6px}
+.cday .ctoday{position:absolute;top:2px;left:3px;font-style:normal;font-size:9.5px;font-weight:800;color:var(--brand)}.cday.on .ctoday{color:#fff}
 /* 근무기록 달력 */
 .calnav{display:flex;gap:6px;align-items:center;justify-content:center;margin-bottom:8px}
 .calnav input{width:auto;padding:6px 10px}
@@ -1090,7 +1091,7 @@ async function route(req, env) {
     }
 
     // ----- 기록하기: 그 달의 내 예정(관리자 주간근무표) · 오늘 기록 저장 -----
-    // 예정 = 예정 스케줄(schedule). 그 주에 예정 스케줄이 하나도 없으면 주간근무표(템플릿)로 계산
+    // 예정 = 관리자 주간근무표(템플릿)의 내 시간. 그날 주간근무표에 내 칸이 없으면 예정 스케줄(schedule)
     if (p === '/my/plans' && m === 'GET') {
       const mo = String(url.searchParams.get('month') || '');
       if (!/^\d{4}-\d{2}$/.test(mo)) return err('month 값이 필요합니다.');
@@ -1098,25 +1099,21 @@ async function route(req, env) {
       const from = Date.parse(mo + '-01T00:00:00+09:00');
       const to = Date.parse(`${mm === 12 ? yy + 1 : yy}-${String(mm === 12 ? 1 : mm + 1).padStart(2, '0')}-01T00:00:00+09:00`);
       const ws = weekStart(from);
-      const [mine, any, t] = await env.DB.batch([
+      const [mine, t] = await env.DB.batch([
         env.DB.prepare('SELECT start,end FROM schedule WHERE staff_id=? AND start<? AND end>? ORDER BY start').bind(id, to, from),
-        env.DB.prepare('SELECT start FROM schedule WHERE start>=? AND start<?').bind(ws, to + 7 * DAY),
         env.DB.prepare("SELECT v FROM settings WHERE k='template'"),
       ]);
-      const plans = mine.results.map(r => ({ start: r.start, end: r.end }));
-      const filled = new Set(any.results.map(r => weekStart(r.start)));
-      const grid = parseTemplate(t.results[0]).grid || {};
-      for (let w = ws; w < to; w += 7 * DAY) {
-        if (filled.has(w)) continue;
-        for (let d = 0; d < 7; d++) {
-          let s = -1;
-          for (let q = 0; q <= 48; q++) {
-            const hh = q >> 1, on = q < 48 && ((grid[d + '-' + hh] || []).includes(id) || (grid[d + '-' + hh + (q & 1 ? '.b' : '.5')] || []).includes(id));
-            if (on && s < 0) s = q;
-            if (!on && s >= 0) { const st = w + d * DAY + s * 30 * MIN; if (st >= from && st < to) plans.push({ start: st, end: w + d * DAY + q * 30 * MIN }); s = -1; }
-          }
+      const grid = parseTemplate(t.results[0]).grid || {}, tpl = [];
+      for (let w = ws; w < to; w += 7 * DAY) for (let d = 0; d < 7; d++) {
+        let s = -1;
+        for (let q = 0; q <= 48; q++) {
+          const hh = q >> 1, on = q < 48 && ((grid[d + '-' + hh] || []).includes(id) || (grid[d + '-' + hh + (q & 1 ? '.b' : '.5')] || []).includes(id));
+          if (on && s < 0) s = q;
+          if (!on && s >= 0) { const st = w + d * DAY + s * 30 * MIN; if (st >= from && st < to) tpl.push({ start: st, end: w + d * DAY + q * 30 * MIN, src: 'tpl' }); s = -1; }
         }
       }
+      const tplDays = new Set(tpl.map(x => dayStart(x.start)));
+      const plans = tpl.concat(mine.results.filter(r => !tplDays.has(dayStart(r.start))).map(r => ({ start: r.start, end: r.end, src: 'schedule' })));
       plans.sort((a, b) => a.start - b.start);
       const sb = (await env.DB.prepare('SELECT use_break, break_from FROM staff WHERE id=?').bind(id).first()) || {};
       return json({ month: mo, plans, today: dayStart(now), brkUse: useBrkAt(sb, now) });   // brkUse: 휴게 자동 적용 여부 (직원은 보기만)   // brkUse: 휴게 자동 적용 여부 (직원은 보기만)
@@ -1924,9 +1921,9 @@ async function editPunchFromWeek(p) {
 
 // ===== 직원 화면 =====
 // ===== 직원: 기록하기 (월 달력 → 날짜 → 그날 기록) =====
-// 오늘: 관리자 주간근무표의 예정 시간이 회색으로 미리 들어가 있음 → 그대로 [확인 저장] 하거나 시간을 고쳐 저장
-// 지난 날: 보기만 (수정은 관리자에게 요청)
-let MYMONTH = ymd(Date.now()).slice(0, 7), MYDAY = ymd(Date.now()), MYSHIFTS = [], MYPLANS = [], MYEDIT = null, MYBRK = 1;
+// 오늘 날짜를 누르면 기록 창이 뜸: 관리자 주간근무표의 시간이 기본으로 들어가 있음 → 그대로 저장하거나 고쳐서 저장
+// 다른 날을 누르면 그날 근무기록을 보기만 함 (수정은 관리자에게 요청)
+let MYMONTH = ymd(Date.now()).slice(0, 7), MYDAY = ymd(Date.now()), MYSHIFTS = [], MYPLANS = [], MYBRK = 1;
 // 휴게(분): 서버 규칙과 같게 — 8시간 이상 60분, 4시간 이상 30분 (직원 설정이 '휴게 없음'이면 0). 직원은 보기만, 고칠 수 없음
 const myBrk = min => !MYBRK ? 0 : min >= 480 ? 60 : min >= 240 ? 30 : 0;
 async function myCal() {
@@ -1935,8 +1932,9 @@ async function myCal() {
   if (MYDAY.slice(0, 7) !== MYMONTH) MYDAY = MYMONTH === ymd(Date.now()).slice(0, 7) ? ymd(Date.now()) : MYMONTH + '-01';
   box.innerHTML = `<div class="calnav" style="margin-top:6px"><button class="sm" id="mcPrev">◀</button>
       <input type="month" id="mcSel" value="${MYMONTH}"><button class="sm" id="mcNext">▶</button></div>
+    <div class="muted" style="text-align:center;font-size:12.5px;margin:-2px 0 6px">오늘 날짜를 누르면 근무를 기록합니다</div>
     <div class="cal" id="mcal"><div class="muted" style="grid-column:1/-1;padding:12px">불러오는 중...</div></div><div id="myDay" style="margin-top:12px"></div>`;
-  const go = ym => { MYMONTH = ym; MYEDIT = null; myCal(); };
+  const go = ym => { MYMONTH = ym; myCal(); };
   $('#mcPrev').onclick = () => go(ymd(new Date(y, m - 2, 1)).slice(0, 7));
   $('#mcNext').onclick = () => go(ymd(new Date(y, m, 1)).slice(0, 7));
   $('#mcSel').onchange = e => { if (e.target.value) go(e.target.value); };
@@ -1956,63 +1954,69 @@ function drawMyCal(y, m) {
       <span class="cn">${d}</span><span class="cdots">${n ? `<i style="background:${col}"></i>` : pn ? '<i style="background:#c9c3bc"></i>' : ''}</span></button>`;
   }
   $('#mcal').innerHTML = html;
-  document.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { MYDAY = b.dataset.md; MYEDIT = null; drawMyCal(y, m); drawMyDay(); });
+  document.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { MYDAY = b.dataset.md; drawMyCal(y, m); drawMyDay(); if (MYDAY === today) openRecModal(); });
 }
-// 오늘 기록 입력 줄: 회색(예정 그대로) → 시간을 누르면 고를 수 있고, 고친 시간은 검은색
-function recRow(e, i) {
-  const t = (k) => `<button type="button" class="tbtn rt ${e.g[k] ? 'ghost' : ''}" data-rt="${k}" data-ri="${i}">${e[k] ? tLabel(e[k]) : (k === 'a' ? '출근 시간' : '퇴근 시간')}</button>`;
-  const mins = e.a && e.b ? (+e.b.slice(0, 2) * 60 + +e.b.slice(3)) - (+e.a.slice(0, 2) * 60 + +e.a.slice(3)) : 0;
-  return `<div class="recrow ${e.g.a && e.g.b ? 'isghost' : ''}">${e.plan ? '<span class="rtag">예정</span>' : e.id ? '<span class="rtag on">수정</span>' : '<span class="rtag on">추가</span>'}
-    <div class="rtimes">${t('a')}<span>~</span>${t('b')}</div>
-    <div class="rfoot"><span class="muted" style="font-size:12.5px">${mins > 0 ? `총 ${fmtH(mins)} · 휴게 ${myBrk(mins)}분<br><b style="color:var(--ink)">근무 ${fmtH(mins - myBrk(mins))}</b>` : ''}</span>
-      <span>${e.id || !e.plan ? `<button class="sm" data-rcancel="${i}">취소</button> ` : ''}<button class="sm pri" data-rsave="${i}">${e.g.a && e.g.b ? '확인 저장' : '저장'}</button></span></div></div>`;
+// 기록 창: rows = [{id?, a, b, g:{a,b}}]  g=true 인 시간은 회색(근무표 기본값 그대로)
+async function openRecModal(rows) {
+  if (!rows) {
+    const recs = MYSHIFTS.filter(x => ymd(x.start) === ymd(Date.now()));
+    const left = MYPLANS.filter(x => ymd(x.start) === ymd(Date.now()) && !recs.some(r => r.start < x.end && r.end > x.start));   // 아직 기록 안 한 예정
+    if (recs.length && !left.length) return toast('오늘 기록이 이미 있습니다. 고치려면 아래 [수정]을 누르세요', 3000);
+    rows = left.length ? left.map(x => ({ a: hhmm(x.start), b: hhmm(x.end), g: { a: true, b: true }, plan: true })) : [{ a: '', b: '', g: { a: false, b: false } }];
+  }
+  const mins = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
+  const d = new Date();
+  const body = () => rows.map((e, i) => { const tm = e.a && e.b ? mins(e.b) - mins(e.a) : 0;
+    const t = k => `<button type="button" class="tbtn rt ${e.g[k] ? 'ghost' : ''}" data-rt="${k}" data-ri="${i}">${e[k] ? tLabel(e[k]) : (k === 'a' ? '출근 시간' : '퇴근 시간')}</button>`;
+    return `<div class="recrow ${e.g.a && e.g.b ? 'isghost' : ''}">${e.plan ? '<span class="rtag">근무표 시간</span>' : e.id ? '<span class="rtag on">수정</span>' : '<span class="rtag on">직접 입력</span>'}
+      <div class="rtimes">${t('a')}<span>~</span>${t('b')}</div>
+      <div class="muted" style="font-size:12.5px;margin-top:6px">${tm > 0 ? `총 ${fmtH(tm)} · 휴게 ${myBrk(tm)}분 → <b style="color:var(--ink)">근무 ${fmtH(tm - myBrk(tm))}</b>` : '시간을 눌러 고르세요'}</div></div>`; }).join('');
+  const draw = () => { const bx = $('#recBox'); if (!bx) return; bx.innerHTML = body();
+    bx.querySelectorAll('[data-rt]').forEach(b => b.onclick = async () => {
+      const e = rows[+b.dataset.ri], key = b.dataset.rt;
+      const v = await pickTime(e[key] || (key === 'a' ? '09:00' : e.a || '15:00'), key === 'a' ? '출근 시간' : '퇴근 시간',
+        t => key === 'a' ? (e.b && mins(t) >= mins(e.b) ? '퇴근시간이 출근시간보다 빠릅니다' : '') : (e.a && mins(t) <= mins(e.a) ? '퇴근시간이 출근시간보다 빠릅니다' : ''));
+      if (v) { e[key] = v; e.g[key] = false; draw(); }
+    }); };
+  setTimeout(draw, 0);
+  const ok = await modal(`<h3>근무 기록 · ${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</h3>
+    <div class="muted" style="font-size:12.5px">회색은 관리자 주간근무표의 시간입니다. 맞으면 그대로 <b>저장</b>, 다르면 시간을 눌러 고친 뒤 저장하세요.<br>휴게시간은 자동으로 계산되며 고칠 수 없습니다.</div>
+    <div id="recBox"></div>`, '저장', () => { if (rows.some(e => !e.a || !e.b)) { toast('출근·퇴근 시간을 모두 고르세요'); return false; } return true; });
+  if (!ok) return;
+  const today = ymd(Date.now()); let done = 0;
+  for (const e of rows) {
+    const r = await run(() => api('/my/punch', { id: e.id || null, start: toMs(today, e.a), end: toMs(today, e.b) }));
+    if (!r) { await myCal(); return openRecModal(rows.slice(done)); }    // 실패하면 창을 다시 열어 고칠 수 있게
+    done++;
+  }
+  toast('저장했습니다 · ' + rows.map(e => e.a + '~' + e.b).join(', '), 3000); clearWeekCache(); myCal();
 }
 function drawMyDay() {
   const today = ymd(Date.now()), isToday = MYDAY === today;
   const list = MYSHIFTS.filter(x => ymd(x.start) === MYDAY), plans = MYPLANS.filter(x => ymd(x.start) === MYDAY), d = new Date(MYDAY + 'T00:00');
   const cum = MYSHIFTS.filter(x => ymd(x.start) <= MYDAY).reduce((a, x) => a + x.paid, 0);
-  // 오늘이고 기록이 없으면 예정 시간을 회색으로 미리 채움
-  if (isToday && !MYEDIT && !list.length) MYEDIT = plans.map(x => ({ a: hhmm(x.start), b: hhmm(x.end), g: { a: true, b: true }, plan: true }));
-  if (!isToday) MYEDIT = null;
-  const eds = MYEDIT || [];
   $('#myDay').innerHTML = `<b style="font-size:16px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>${isToday ? ' <span class="stamp wip" style="font-size:11px">오늘</span>' : ''}
     ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th>${isToday ? '<th></th>' : ''}<th>기록</th></tr>
       ${list.map(x => `<tr><td><span class="rng">${hhmm(x.start)}~${hhmm(x.end)}</span>${endBadge(x) ? `<div>${endBadge(x)}</div>` : ''}${x.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}</td>
         <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b>${x.brk ? `<div class="muted" style="font-size:11.5px">휴게 ${x.brk}분</div>` : ''}</td>
         <td><b class="cum">${fmtHM(cum)}</b></td>
         ${isToday ? `<td class="cact"><button class="sm" data-medit="${x.id}">수정</button> <button class="sm" data-mdel="${x.id}">삭제</button></td>` : ''}
-        <td class="mnote">${x.memo ? esc(x.memo).replace(/\n/g, '<br>') : '<span class="muted">-</span>'}</td></tr>`).join('')}</table></div>` : ''}
-    ${isToday ? `${eds.map(recRow).join('')}
-      ${!eds.length && !list.length ? '<div class="muted" style="margin-top:8px">오늘은 예정된 근무가 없습니다.</div>' : ''}
-      <div style="margin-top:8px"><button class="sm" id="myAdd">＋ 근무 기록 추가</button></div>
-      ${eds.some(e => e.plan) ? '<div class="muted" style="font-size:12px;margin-top:6px">회색은 근무표의 예정 시간입니다. 맞으면 <b>확인 저장</b>, 다르면 시간을 눌러 고친 뒤 <b>저장</b>하세요. 휴게시간은 자동으로 계산되며 고칠 수 없습니다 (관리자 설정).</div>' : ''}`
-    : `${!list.length ? `<div class="muted" style="margin-top:8px">${MYDAY > today ? (plans.length ? '예정: ' + plans.map(x => hhmm(x.start) + '~' + hhmm(x.end)).join(', ') + ' · 근무 당일에 기록할 수 있습니다.' : '예정된 근무가 없습니다.') : '이 날은 근무 기록이 없습니다.'}</div>` : ''}
-      ${MYDAY < today ? '<div class="warnlist" style="background:#f4f1ed;margin-top:8px">지난 기록은 고칠 수 없습니다. 수정이 필요하면 <b>관리자에게 요청</b>하세요.</div>' : ''}`}
+        <td class="mnote">${x.memo ? esc(x.memo).replace(/\n/g, '<br>') : '<span class="muted">-</span>'}</td></tr>`).join('')}</table></div>`
+      : `<div class="muted" style="margin-top:8px">${isToday ? (plans.length ? '근무표 시간: ' + plans.map(x => hhmm(x.start) + '~' + hhmm(x.end)).join(', ') + ' · 아직 기록하지 않았습니다.' : '오늘은 근무표에 예정된 근무가 없습니다.')
+          : MYDAY > today ? (plans.length ? '근무표 시간: ' + plans.map(x => hhmm(x.start) + '~' + hhmm(x.end)).join(', ') + ' · 근무 당일에 기록할 수 있습니다.' : '예정된 근무가 없습니다.') : '이 날은 근무 기록이 없습니다.'}</div>`}
+    ${isToday ? '<div style="margin-top:10px"><button class="pri" id="myRec" style="width:100%">📝 오늘 근무 기록하기</button></div>' : ''}
+    ${MYDAY < today ? '<div class="warnlist" style="background:#f4f1ed;margin-top:8px">지난 기록은 고칠 수 없습니다. 수정이 필요하면 <b>관리자에게 요청</b>하세요.</div>' : ''}
     <div class="muted" style="font-size:11.5px;margin-top:6px">월누계: 이달 1일부터 이 날까지 휴게를 뺀 근무시간 합계 (급여 계산과 같은 시간)</div>
     <div id="myMonthList"></div>`;
   drawMyMonth();                                     // 이달의 근무는 항상 보이게
   if (!isToday) return;
-  document.querySelectorAll('[data-rt]').forEach(b => b.onclick = async () => {
-    const e = MYEDIT[+b.dataset.ri], key = b.dataset.rt, mins = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
-    const v = await pickTime(e[key] || (key === 'a' ? '09:00' : e.a || '15:00'), key === 'a' ? '출근 시간' : '퇴근 시간',
-      t => key === 'a' ? (e.b && mins(t) >= mins(e.b) ? '퇴근시간이 출근시간보다 빠릅니다' : '') : (e.a && mins(t) <= mins(e.a) ? '퇴근시간이 출근시간보다 빠릅니다' : ''));
-    if (v) { e[key] = v; e.g[key] = false; drawMyDay(); }
-  });
-  document.querySelectorAll('[data-rcancel]').forEach(b => b.onclick = () => { MYEDIT.splice(+b.dataset.rcancel, 1); if (!MYEDIT.length && !list.length) MYEDIT = null; drawMyDay(); });
-  document.querySelectorAll('[data-rsave]').forEach(b => b.onclick = async () => {
-    const e = MYEDIT[+b.dataset.rsave];
-    if (!e.a || !e.b) return toast('출근·퇴근 시간을 모두 고르세요');
-    b.disabled = true;
-    const r = await run(() => api('/my/punch', { id: e.id || null, start: toMs(MYDAY, e.a), end: toMs(MYDAY, e.b) }));
-    if (!r) { b.disabled = false; return; }
-    toast(`저장했습니다 · ${e.a}~${e.b}`); MYEDIT.splice(+b.dataset.rsave, 1); if (!MYEDIT.length) MYEDIT = null; clearWeekCache(); myCal();
-  });
-  $('#myAdd').onclick = () => { MYEDIT = (MYEDIT || []).concat([{ a: '', b: '', g: { a: false, b: false } }]); drawMyDay(); };
+  $('#myRec').onclick = () => { const left = plans.filter(x => !list.some(r => r.start < x.end && r.end > x.start));
+    openRecModal(left.length ? null : [{ a: '', b: '', g: { a: false, b: false } }]); };   // 예정을 다 기록했으면 빈 칸으로 추가
   document.querySelectorAll('[data-medit]').forEach(b => b.onclick = () => { const x = MYSHIFTS.find(s => s.id === +b.dataset.medit);
-    MYEDIT = (MYEDIT || []).filter(e => e.id !== x.id).concat([{ id: x.id, a: hhmm(x.start), b: hhmm(x.end), g: { a: false, b: false } }]); drawMyDay(); });
+    openRecModal([{ id: x.id, a: hhmm(x.start), b: hhmm(x.end), g: { a: false, b: false } }]); });
   document.querySelectorAll('[data-mdel]').forEach(b => b.onclick = async () => { const x = MYSHIFTS.find(s => s.id === +b.dataset.mdel);
     if (!await modal(`<h3>기록 삭제</h3>오늘 ${hhmm(x.start)}~${hhmm(x.end)} 기록을 지울까요?`, '삭제')) return;
-    if (await run(() => api('/my/punch/delete', { id: x.id }))) { toast('삭제했습니다'); MYEDIT = null; clearWeekCache(); myCal(); } });
+    if (await run(() => api('/my/punch/delete', { id: x.id }))) { toast('삭제했습니다'); clearWeekCache(); myCal(); } });
 }
 function drawMyMonth() {                           // 이달의 근무 전체 (날짜별) — 보기만
   let cum = 0, days = new Set();
@@ -2023,7 +2027,7 @@ function drawMyMonth() {                           // 이달의 근무 전체 (�
     <b style="font-size:16px">이달의 근무 · ${+MYMONTH.slice(5)}월</b> <span class="muted">${days.size}일 · 합계 ${fmtHM(cum)}</span>
     ${rows ? `<div class="dayscroll"><table class="dayt"><tr><th>날짜</th><th>근무구간</th><th>근무시간</th><th>월누계</th><th>기록</th></tr>${rows}</table></div>`
       : '<div class="muted" style="margin-top:8px">이달 근무 기록이 없습니다.</div>'}</div>`;
-  document.querySelectorAll('[data-mgo]').forEach(a => a.onclick = ev => { ev.preventDefault(); MYDAY = a.dataset.mgo; MYEDIT = null; const [y, m] = MYMONTH.split('-').map(Number); drawMyCal(y, m); drawMyDay(); $('#mcal').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  document.querySelectorAll('[data-mgo]').forEach(a => a.onclick = ev => { ev.preventDefault(); MYDAY = a.dataset.mgo; const [y, m] = MYMONTH.split('-').map(Number); drawMyCal(y, m); drawMyDay(); $('#mcal').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
 async function renderStaff() {
   clearWeekCache(); MODE = 'real';                  // 직원 탭 순서: 기록하기 · 근무확인 · 확정급여 — 처음엔 기록하기
