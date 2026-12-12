@@ -477,6 +477,21 @@ function cleanGrid(g) {
   return out;
 }
 const ownerKeys = grid => Object.keys(grid).filter(k => grid[k].includes('O'));
+// 주간근무표에서 퇴사한 직원(재직 아님·삭제) 칸을 지움. 바뀌었으면 저장하고 true
+async function pruneTemplate(env) {
+  const row = await env.DB.prepare("SELECT v FROM settings WHERE k='template'").first();
+  if (!row || !row.v) return false;
+  let o; try { o = JSON.parse(row.v); } catch (e) { return false; }
+  const g = o.grid || {}, act = new Set((await env.DB.prepare('SELECT id FROM staff WHERE active=1 AND deleted=0').all()).results.map(r => r.id));
+  let ch = false;
+  for (const key of Object.keys(g)) {
+    const v = (g[key] || []).filter(x => x === 'O' || act.has(x));
+    if (v.length !== (g[key] || []).length) ch = true;
+    if (v.length) g[key] = v; else delete g[key];
+  }
+  if (ch) await env.DB.prepare("UPDATE settings SET v=? WHERE k='template'").bind(JSON.stringify(Object.assign(o, { grid: g, updated: Date.now() }))).run();
+  return ch;
+}
 
 // 퇴근을 안 눌러 예정 퇴근으로 자동 처리된 마지막 근무 — 추가근무·나가기 대상
 async function lastExtendable(env, id, now) {
@@ -1268,6 +1283,10 @@ async function route(req, env) {
         await env.DB.prepare('INSERT INTO contract(staff_id,month,weekly_min) VALUES(?,?,?) ON CONFLICT(staff_id,month) DO UPDATE SET weekly_min=excluded.weekly_min').bind(sid, b.contract.month, mins).run();
       }
     }
+    if (!active && b.id) {                                                 // 퇴사(재직 아님): 주간근무표 칸과 앞으로의 예정 스케줄을 지움
+      await env.DB.prepare('DELETE FROM schedule WHERE staff_id=? AND start>=?').bind(sid, dayStart(now) + DAY).run();
+      await pruneTemplate(env);
+    }
     return json({ ok: true, id: sid });
   }
 
@@ -1299,6 +1318,7 @@ async function route(req, env) {
     return json({ ok: true, merged: same.length });
   }
   if (p === '/admin/template' && m === 'GET') {
+    await pruneTemplate(env);                                         // 퇴사한 직원 칸은 지우고 보여 줌
     return json(parseTemplate(await env.DB.prepare("SELECT v FROM settings WHERE k='template'").first()));
   }
   if (p === '/admin/template' && m === 'POST') {
@@ -2427,6 +2447,9 @@ async function tabTpl() {
     $('#body').innerHTML = '<div class="card muted">불러오는 중...</div>';
     const t = await run(() => api('/admin/template')); if (!t) return;
     TPL = t.grid || {}; TPL_DIRTY = false;
+    const act = new Set(STAFF.filter(s => s.active && !s.deleted).map(s => s.id)); let cut = 0;      // 퇴사한 직원 칸 지우기
+    for (const k in TPL) { const v = TPL[k].filter(x => x === 'O' || act.has(x)); cut += TPL[k].length - v.length; if (v.length) TPL[k] = v; else delete TPL[k]; }
+    if (cut) { TPL_DIRTY = true; setTimeout(() => toast('퇴사한 직원의 근무시간을 근무표에서 지웠습니다. [저장]을 눌러 주세요', 4000), 300); }
   }
   const active = STAFF.filter(s => s.active);
   const H0 = Math.min(...CFG.OPEN.map(x => x[0])), H1 = Math.max(TPL_END, ...CFG.OPEN.map(x => x[1]));
