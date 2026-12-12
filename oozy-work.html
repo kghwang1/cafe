@@ -1967,11 +1967,11 @@ function showPunch(pid, admin) {
   const mins = end ? Math.round((end - p.start) / MIN) : null;
   const state = p.status === 'open' ? '<span class="badge ok">근무중</span>' : p.status === 'missing' ? '<span class="badge bad">퇴근누락</span>' : endBadge(p);
   const row = (k, v) => `<tr><td class="muted" style="padding:7px 10px 7px 0;white-space:nowrap">${k}</td><td style="padding:7px 0">${v}</td></tr>`;
-  const html = `<div style="display:flex;align-items:center;gap:8px"><i style="width:14px;height:14px;border-radius:4px;background:${st.color};display:inline-block"></i><span class="big" style="font-size:22px">${esc(st.name)}</span></div>
-    <div class="muted" style="margin:2px 0 8px">${mdw(p.start)}</div>
+  const html = `<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px"><i style="width:14px;height:14px;border-radius:4px;background:${st.color};display:inline-block;align-self:center"></i><span class="big" style="font-size:22px">${esc(st.name)}</span>
+      <span style="font-size:16px;color:var(--sub)">${(d => `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`)(new Date(p.start))}</span></div>
     <table style="width:100%;border-collapse:collapse;font-size:15px">
       ${row('예정', plans.length ? plans.map(s => `${hhmm(s.start)} ~ ${hhmm(s.end)}`).join('<br>') : '<span class="muted">예정 없음</span>')}
-      ${row('실제', `<b>${hhmm(p.start)} ~ ${p.status === 'open' ? '' : p.status === 'missing' ? '?' : hhmm(p.end)}</b> ${state}`)}
+      ${row('출퇴근', `<b>${hhmm(p.start)} ~ ${p.status === 'open' ? '' : p.status === 'missing' ? '?' : hhmm(p.end)}</b> ${state}`)}
       ${row('근무시간', mins != null ? (b => `<b>${fmtH(mins - b)}</b>${brkTxt(b)}`)(p.status === 'open' ? 0 : gridBrk(Object.assign({ kind: 'real' }, p), mins)) + (p.status === 'open' ? ' <span class="muted">(지금까지)</span>' : '') : '<span class="muted">퇴근 기록 없음</span>')}
     </table>
     ${admin ? `<div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap">
@@ -2089,7 +2089,7 @@ function drawMyDay() {
   const today = ymd(Date.now()), isToday = MYDAY === today, editable = canRec(MYDAY), dayName = dayLabel(MYDAY);
   const list = MYSHIFTS.filter(x => ymd(x.start) === MYDAY), plans = MYPLANS.filter(x => ymd(x.start) === MYDAY), d = new Date(MYDAY + 'T00:00');
   const cum = MYSHIFTS.filter(x => ymd(x.start) <= MYDAY).reduce((a, x) => a + x.paid, 0);
-  $('#myDay').innerHTML = `<div class="${editable && list.length ? 'todaybox' : ''}"><b style="font-size:16px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>${isToday ? ' <span class="stamp wip" style="font-size:11px">오늘</span>' : editable ? ` <span class="stamp wip" style="font-size:11px">${MYDAY.slice(0, 7) === today.slice(0, 7) ? recUntil(MYDAY) : '오전 ' + REC_UNTIL_H + '시까지'} 수정 가능</span>` : ''}
+  $('#myDay').innerHTML = `<div class="todaybox"><b style="font-size:16px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>${isToday ? ' <span class="stamp wip" style="font-size:11px">오늘</span>' : ''}
     ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th>${editable ? '<th></th>' : ''}<th>기록</th></tr>
       ${list.map(x => `<tr><td><span class="rng">${hhmm(x.start)}~${hhmm(x.end)}</span>${endBadge(x) ? `<div>${endBadge(x)}</div>` : ''}${x.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}${x.unconf ? '<div><span class="stamp wip" style="font-size:10.5px">관리자 확인 전</span></div>' : ''}</td>
         <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b><span class="muted" style="font-size:11.5px">${brkTxt(x.brk)}</span></td>
