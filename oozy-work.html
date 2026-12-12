@@ -77,6 +77,7 @@ button.warn{background:var(--warn);color:#fff}
 .blk.plan{border:1.5px solid;background:transparent;z-index:2;padding:0}
 .dur{position:absolute;bottom:3px;font-size:15px;font-weight:800;line-height:1.05;letter-spacing:-.5px;text-align:center;z-index:3;pointer-events:none;white-space:nowrap}
 .dur.p{right:2px;color:#2a9fd8}.dur.r{left:3px;color:#d11f1f}
+.dur .db{display:block;font-size:9px;font-weight:700;letter-spacing:-.6px;margin-top:1px}
 .blk.real{z-index:1;padding:0;border:1.5px solid;cursor:pointer}   /* 실제 근무: 예정처럼 실선 테두리 + 색 채움 */
 .blk.open{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.55) 0 5px,transparent 5px 10px)}
 .blk.missing{background:#fff!important;border:1.5px dashed var(--bad)!important}
@@ -687,13 +688,13 @@ async function route(req, env) {
     if (!Number.isFinite(from)) return err('from 값이 필요합니다.');
     // 3개 조회를 한 번에 보내서 왕복 횟수 줄이기
     const [a, b2, c, t] = await env.DB.batch([
-      env.DB.prepare('SELECT id,name,color,active FROM staff'),
+      env.DB.prepare('SELECT id,name,color,active,use_break,break_from FROM staff'),   // 휴게 계산용 (근무확인 칸에 급여 시간 표시)
       env.DB.prepare('SELECT * FROM schedule WHERE start<? AND end>? ORDER BY start').bind(to, from),
       env.DB.prepare(`SELECT id,staff_id,start,
           CASE WHEN status='open' AND plan_end IS NOT NULL AND plan_end<=? THEN plan_end ELSE end END AS end,
           CASE WHEN status='open' AND plan_end IS NOT NULL AND plan_end<=? THEN 'done'
                WHEN status='open' AND plan_end IS NULL AND start<? THEN 'missing' ELSE status END AS status,
-          end_type, plan_end
+          end_type, plan_end, brk_min, ot
         FROM punch WHERE start<? AND COALESCE(end,plan_end,?)>? ORDER BY start`)
         .bind(now, now, now - STALE_H * HOUR, to, now, from),
       env.DB.prepare("SELECT v FROM settings WHERE k='template'"),
@@ -1798,9 +1799,17 @@ function ownerRanges(keys, di) {      // "요일-시" = 1시간, "요일-시.5" 
   return out;
 }
 // 근무 칸 아래쪽에 세로로 근무시간 (예정: 하늘색, 실제: 붉은색)
+// 표시하는 시간 = 급여에 지급되는 시간 (출근~퇴근 - 휴게). 휴게: 기록에 적은 값 > 추가근무는 0 > 직원 설정(휴게 없음·적용 시작일) > 자동 규칙
+const gridBrk = (it, m) => {
+  if (it.kind === 'real' && it.brk_min != null) return Math.min(+it.brk_min, m);
+  if (it.ot) return 0;
+  const s = ((DATA && DATA.staff) || []).find(x => x.id === it.staff_id) || {};
+  if (s.use_break === 0 || (s.break_from && ymd(it.start) < s.break_from)) return 0;
+  return m >= 480 ? 60 : m >= 240 ? 30 : 0; };
 const durTag = (it, k, hgt) => { const m = Math.round((it.end - it.start) / MIN); if (m < 60) return '';
-  const t = `${Math.floor(m / 60)}h${m % 60 ? '<br>' + pad(m % 60) : ''}`;     // 3h / 30 두 줄
-  if (hgt && (m % 60 ? 2 : 1) * 16 + 40 > hgt) return '';         // 칸이 짧아 이름 글씨와 겹치면 생략
+  const b = gridBrk(it, m), pm = m - b;
+  const t = `${Math.floor(pm / 60)}h${pm % 60 ? '<br>' + pad(pm % 60) + 'm' : ''}${b ? `<br><small class="db">(휴. ${b}분)</small>` : ''}`;   // 4h / 30m / (휴. 30분)
+  if (hgt && ((pm % 60 ? 2 : 1) * 16 + (b ? 12 : 0)) + 40 > hgt) return '';   // 칸이 짧아 이름 글씨와 겹치면 생략
   return `<span class="dur ${k}">${t}</span>`; };
 // ===== 날짜를 누르면 그날 시간대별 순매출 그래프 (관리자 전용) =====
 // 매출 자료는 매출분석 페이지(oozy-sales.html)의 SALES 를 그대로 읽어 옵니다 — 매출분석에 한 줄 더하면 여기도 자동 반영.
@@ -2054,7 +2063,7 @@ async function openRecModal(rows, day) {
     const t = k => `<button type="button" class="tbtn rt ${e.g[k] ? 'ghost' : ''}" data-rt="${k}" data-ri="${i}">${e[k] ? tLabel(e[k]) : (k === 'a' ? '출근 시간' : '퇴근 시간')}</button>`;
     return `<div class="recrow ${e.g.a && e.g.b ? 'isghost' : ''}">${e.plan ? '<span class="rtag">근무표 시간</span>' : e.id ? '<span class="rtag on">수정</span>' : '<span class="rtag on">직접 입력</span>'}
       <div class="rtimes">${t('a')}<span>~</span>${t('b')}</div>
-      <div class="muted" style="font-size:12.5px;margin-top:6px">${tm > 0 ? `총 ${fmtH(tm)} · 휴게 ${myBrk(tm)}분 → <b style="color:var(--ink)">근무 ${fmtH(tm - myBrk(tm))}</b>` : '시간을 눌러 고르세요'}</div></div>`; }).join('');
+      <div class="muted" style="font-size:12.5px;margin-top:6px">${tm > 0 ? `근무시간 <b style="color:var(--ink);font-size:15px">${fmtP(tm - myBrk(tm))}</b>${brkTxt(myBrk(tm))}` : '시간을 눌러 고르세요'}</div></div>`; }).join('');
   const draw = () => { const bx = $('#recBox'); if (!bx) return; bx.innerHTML = body();
     bx.querySelectorAll('[data-rt]').forEach(b => b.onclick = async () => {
       const e = rows[+b.dataset.ri], key = b.dataset.rt;
@@ -2082,7 +2091,7 @@ function drawMyDay() {
   $('#myDay').innerHTML = `<div class="${editable && list.length ? 'todaybox' : ''}"><b style="font-size:16px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>${isToday ? ' <span class="stamp wip" style="font-size:11px">오늘</span>' : editable ? ` <span class="stamp wip" style="font-size:11px">${MYDAY.slice(0, 7) === today.slice(0, 7) ? recUntil(MYDAY) : '오전 ' + REC_UNTIL_H + '시까지'} 수정 가능</span>` : ''}
     ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th>${editable ? '<th></th>' : ''}<th>기록</th></tr>
       ${list.map(x => `<tr><td><span class="rng">${hhmm(x.start)}~${hhmm(x.end)}</span>${endBadge(x) ? `<div>${endBadge(x)}</div>` : ''}${x.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}${x.unconf ? '<div><span class="stamp wip" style="font-size:10.5px">관리자 확인 전</span></div>' : ''}</td>
-        <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b>${x.brk ? `<div class="muted" style="font-size:11.5px">휴게 ${x.brk}분</div>` : ''}</td>
+        <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b>${x.brk ? `<div class="muted" style="font-size:11.5px">(휴. ${x.brk}분)</div>` : ''}</td>
         <td><b class="cum">${fmtHM(cum)}</b></td>
         ${editable ? (x.unconf ? `<td class="cact"><button class="sm" data-medit="${x.id}">수정</button> <button class="sm" data-mdel="${x.id}">삭제</button></td>` : '<td class="cact"><span class="muted" style="font-size:11.5px">관리자 확인됨<br>수정 불가</span></td>') : ''}
         <td class="mnote">${x.memo ? esc(x.memo).replace(/\n/g, '<br>') : '<span class="muted">-</span>'}</td></tr>`).join('')}</table></div>`
@@ -2789,7 +2798,9 @@ function drawCal(y, m) {
   $('#cal').innerHTML = html;
   document.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { PDAY = b.dataset.cd; drawCal(y, m); drawDay(); });
 }
-const fmtHM = m => `<span class="hn">${Math.floor(m / 60)}</span>h <span class="hn">${pad(Math.round(m % 60))}</span>m`;   // 7h 30m (숫자만 황색)
+const fmtHM = m => `<span class="hn">${Math.floor(m / 60)}</span>h<span class="hn">${pad(Math.round(m % 60))}</span>m`;   // 7h30m (숫자만 황색) · 급여에 지급되는 시간(휴게 제외)
+const fmtP = m => `${Math.floor(m / 60)}h${pad(Math.round(m % 60))}m`;               // 4h30m (글자만)
+const brkTxt = b => b ? ` (휴. ${b}분)` : '';   // 표시 예: 4h30m (휴. 30분)
 function paidMin(p) { if (p.status !== 'done' || !p.end) return 0; const min = Math.round((p.end - p.start) / MIN); return min - brkOf(p, min); }
 function drawDay() {
   const list = PROWS.filter(p => ymd(p.start) === PDAY).sort((a, b) => a.start - b.start);
@@ -2800,7 +2811,7 @@ function drawDay() {
     if (p.status === 'missing') work = '<span class="badge bad">퇴근누락</span>';
     else if (p.status === 'open') work = '<span class="badge ok">근무중</span>';
     else { const min = Math.round((p.end - p.start) / MIN), b = brkOf(p, min); sum += min - b;
-      work = `<b class="wk">${fmtHM(min - b)}</b>${b ? `<div class="muted" style="font-size:11.5px">휴게 ${b}분${p.brk_min == null ? '(자동)' : ''}</div>` : ''}`; }
+      work = `<b class="wk">${fmtHM(min - b)}</b>${b ? `<div class="muted" style="font-size:11.5px">(휴. ${b}분${p.brk_min == null ? '·자동' : ''})</div>` : ''}`; }
     const upto = x => x.staff_id === p.staff_id && x.confirmed !== 0 && (ymd(x.start) < PDAY || (ymd(x.start) === PDAY && x.start <= p.start));   // 확인한 기록만 (미확인은 급여에 안 들어감)
     const unc = p.status === 'done' && p.confirmed === 0, canChk = p.status === 'done';   // 이달 1일~이 기록까지 (같은 날 여러 번이면 차례로 쌓임)
     const cum = PROWS.filter(upto).reduce((a, x) => a + paidMin(x), 0);
@@ -2982,7 +2993,7 @@ async function editPunch(p, fromWeek, day) {
       const au = autoBrk($('#kS').value, min, $('#kO') && $('#kO').checked);
       if (rEl.dataset.m !== '1' && keep !== true) rEl.value = au ? au : '';       // 직접 고치기 전에는 자동 휴게(휴게 적용일 이후)를 칸에 채워 보여 줌
       const r = rEl.value.trim(), br = r === '' ? au : Math.max(0, +r || 0);
-      el.textContent = min - br > 0 ? `${fmtH(min - br)} (전체 ${fmtH(min)} - 휴게 ${br}분)` : '휴게시간이 너무 깁니다';
+      el.textContent = min - br > 0 ? `${fmtP(min - br)}${brkTxt(br)}` : '휴게시간이 너무 깁니다';
     };
     ['kA', 'kB'].forEach(id => { const el = $('#' + id); if (el) el.oninput = upd; });
     const kr = $('#kR'); kr.dataset.m = defBrk !== '' ? '1' : '';
