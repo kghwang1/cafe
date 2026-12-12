@@ -1625,7 +1625,7 @@ async function login(v) {
 // ===== 주간표 =====
 function gridSection(admin) {
   const nav = `<div class="row ${admin ? '' : 'snav'}" id="wkNav" style="flex:0 0 auto;align-items:center;${!admin && MODE === 'real' ? 'display:none' : ''}"><button class="sm" data-w="-1">◀</button><b id="wk" style="min-width:120px;text-align:center"></b><button class="sm" data-w="1">▶</button></div>`;
-  const tabs = `<div class="tabs ${admin ? '' : 'stabs'}" style="flex:0 0 auto"><button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무시간표' : '근무기록'}</button><button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "나의 근무"}</button>${admin ? '' : '<button class="sm" id="myConf">확정급여</button>'}</div>`;
+  const tabs = `<div class="tabs ${admin ? '' : 'stabs'}" style="flex:0 0 auto">${admin ? `<button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무시간표' : '근무확인'}</button><button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "기록하기"}</button>` : `<button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "기록하기"}</button><button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무시간표' : '근무확인'}</button>`}${admin ? '' : '<button class="sm" id="myConf">확정급여</button>'}</div>`;
   return `<div class="card"><div class="gridhead">${admin ? nav : tabs + nav}</div>
     <div id="planBox" class="gframe admg" ${!admin && MODE === 'real' ? 'hidden' : ''}><div id="grid"></div><div class="legend" id="legend"></div></div>
     ${admin ? '<div class="card dsales" id="daySales" hidden></div>' : ''}
@@ -1635,7 +1635,7 @@ function gridSection(admin) {
 function bindGrid(admin, pre) {
   document.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { WEEK = addDays(WEEK, 7 * +b.dataset.w); loadWeek(admin); });
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { MODE = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
-    if (!admin) {                                    // 직원: 나의 근무 = 월 달력
+    if (!admin) {                                    // 직원: 기록하기 = 월 달력
       $('#planBox').hidden = MODE === 'real'; $('#myBox').hidden = MODE !== 'real'; $('#wkNav').style.display = MODE === 'real' ? 'none' : '';
       if (MODE === 'real') { myCal(); return; }
     }
@@ -1850,7 +1850,7 @@ async function editPunchFromWeek(p) {
 }
 
 // ===== 직원 화면 =====
-// ===== 직원: 나의 근무 (월 달력 → 날짜 → 그날 기록) =====
+// ===== 직원: 기록하기 (월 달력 → 날짜 → 그날 기록) =====
 let MYMONTH = ymd(Date.now()).slice(0, 7), MYDAY = ymd(Date.now()), MYSHIFTS = [];
 async function myCal() {
   const box = $('#myBox'); if (!box) return;
@@ -1907,13 +1907,13 @@ function drawMyMonth() {                           // 이달의 근무 전체 (�
       : '<div class="muted" style="margin-top:8px">이달 근무 기록이 없습니다.</div>'}</div>`;
 }
 async function renderStaff() {
-  clearWeekCache(); MODE = 'plan';                  // 직원 탭 순서: 근무기록 · 나의 근무 · 확정급여 — 처음엔 근무기록
+  clearWeekCache(); MODE = 'real';                  // 직원 탭 순서: 기록하기 · 근무확인 · 확정급여 — 처음엔 기록하기
   const wk = api('/week?from=' + WEEK); wk.catch(() => {});        // 주간표를 동시에 요청
   const st = await run(() => api('/status')); if (!st) return;
   const open = st.open, missing = st.recent.filter(p => p.status === 'missing');
   $('#app').innerHTML = `<div class="wrap">
     <div class="top"><h1>${esc(ME.name)}님</h1><span style="display:flex;gap:6px"><a class="homebtn" href="./">🏠 홈</a><button class="sm" id="out">로그아웃</button></span></div>
-    <div class="card stcard">${statusCard(st)}</div>
+    <!-- 상단 상태 카드(출근하기·퇴근 버튼)는 없앰 -->
     ${missing.length ? `<div class="card" style="border:2px solid var(--bad)"><b style="color:var(--bad)">퇴근을 안 찍은 기록이 있습니다</b>
       <div class="list">${missing.map(p => `<div><span>${mdw(p.start)} ${hhmm(p.start)}~ ?</span><button class="sm pri" data-rq="${p.id}">퇴근시간 요청</button></div>`).join('')}</div></div>` : ''}
     ${st.requests.length ? `<div class="card"><b>승인 대기 중인 요청</b><div class="list">${st.requests.map(r => `<div><span>${mdw(r.start)} ${hhmm(r.start)}-${hhmm(r.end)}</span><span class="badge warn">대기</span></div>`).join('')}</div></div>` : ''}
@@ -2163,7 +2163,7 @@ async function renderAdmin() {
   STAFF = sf || []; const reqs = rq || [];
   PREWEEK = wk;
   const tabs = ADMPRAC ? [['tpl', tplTabLabel()], ['staff', '직원']]            // 계획수립: 주간근무표 + 이 계획의 직원
-    : [['tpl', tplTabLabel()], ['punch', '추가기록/수정'], ['grid', '근무결과'], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];   // 수정요청 탭은 없앰
+    : [['tpl', tplTabLabel()], ['punch', '추가기록/수정'], ['grid', '근무확인'], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];   // 수정요청 탭은 없앰
   if (!tabs.some(([k]) => k === TAB)) TAB = tabs[0][0];
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : '관리자'}</h1>${ADMPRAC
@@ -2191,7 +2191,7 @@ async function renderAdmin() {
 const staffOpts = sel => STAFF.filter(s => s.active || s.id === sel).map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
 
 function tabGrid() {
-  MODE = 'plan';                                   // 관리자 근무결과: 예정 + 실제 출퇴근을 함께
+  MODE = 'plan';                                   // 관리자 근무확인: 예정 + 실제 출퇴근을 함께
   $('#body').innerHTML = gridSection(true) + `<div class="card"><b>스케줄 추가</b>
     <label>직원</label><select id="sS">${staffOpts()}</select>
     <label>날짜</label><input type="date" id="sD" value="${ymd(Math.max(WEEK, Date.now()))}">
@@ -3536,7 +3536,7 @@ async function tabStaff() {
     const s = STAFF.find(x => x.id === +b.dataset.sx);
     if (!await modal(`<h3>직원 삭제</h3><b>${esc(s.name)}</b> 직원을 삭제할까요?
       <div class="muted" style="margin-top:8px;font-size:13px;line-height:1.6">· 직원 목록, 근무표, 앞으로의 근무 예정에서 빠지고 이 PIN으로는 로그인할 수 없습니다.<br>
-      · 지난 출퇴근 기록과 급여명세서는 그대로 남아 급여 탭과 근무결과에서 볼 수 있습니다 (근로기록은 3년 보관).<br>
+      · 지난 출퇴근 기록과 급여명세서는 그대로 남아 급여 탭과 근무확인에서 볼 수 있습니다 (근로기록은 3년 보관).<br>
       · 잠시 쉬는 직원이면 삭제 대신 [수정]에서 "재직 중"을 끄세요.</div>`, '삭제')) return;
     const r = await run(() => api('/admin/staff/delete', { id: s.id }));
     if (r) { toast(r.kept ? `${s.name} 삭제 (지난 기록 ${r.punches}건은 보관)` : `${s.name} 삭제했습니다`, 3500); renderAdmin(); }
