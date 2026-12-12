@@ -2013,7 +2013,7 @@ function showPunch(pid, admin) {
       <span style="font-size:16px;color:var(--sub)">${(d => `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`)(new Date(p.start))}</span></div>
     <table style="width:100%;border-collapse:collapse;font-size:15px">
       ${row('예정', plans.length ? plans.map(s => `${hhmm(s.start)} ~ ${hhmm(s.end)}`).join('<br>') : '<span class="muted">예정 없음</span>')}
-      ${row('출퇴근', `<b>${hhmm(p.start)} ~ ${p.status === 'open' ? '' : p.status === 'missing' ? '?' : hhmm(p.end)}</b> ${state}`)}
+      ${row('출퇴근', `<b>${hhmm(p.start)} ~ ${p.status === 'open' ? '' : p.status === 'missing' ? '?' : hhmm(p.end)}</b> ${state}${kindTxt(p) ? `<div><span class="kndt">${esc(kindTxt(p))}</span></div>` : ''}`)}
       ${row('근무시간', mins != null ? (b => `<b>${fmtH(mins - b)}</b>${brkTxt(b)}`)(p.status === 'open' ? 0 : gridBrk(Object.assign({ kind: 'real' }, p), mins)) + (p.status === 'open' ? ' <span class="muted">(지금까지)</span>' : '') : '<span class="muted">퇴근 기록 없음</span>')}
     </table>
     ${admin ? `<div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap">
@@ -2806,6 +2806,7 @@ let PMONTH = ymd(Date.now()).slice(0, 7), PDAY = ymd(Date.now()), PROWS = [], PJ
 const tagArr = p => String((p && p.tag) || '').split(',').filter(Boolean);
 const tagHas = (p, t) => tagArr(p).includes(t);
 const tagEtc = p => { const x = tagArr(p).find(s => s.startsWith('기타')); return x == null ? null : x.slice(3); };
+const kindTxt = p => [p && p.ot ? '추가' : ''].concat(tagArr(p).filter(s => s !== '식사').map(s => s.startsWith('w:') ? (wtName(s) || '기타') : s.startsWith('기타') ? (s.slice(3) ? '기타(' + s.slice(3) + ')' : '기타') : s)).filter(Boolean).join(' · ');   // 근무구간 밑 표시용
 const tagTxt = p => tagArr(p).filter(s => s !== '식사').map(s => s.startsWith('w:') ? wtName(s) : s.startsWith('기타') ? (s.slice(3) ? '기타(' + s.slice(3) + ')' : '기타') : s).filter(Boolean).join(' · ');
 const brkOf = (p, min) => {                     // 이 기록의 휴게(분): 기록에 적은 값 > 직원 설정(휴게 사용이면 자동 규칙, 없음이면 0)
   if (p.brk_min != null) return Math.min(+p.brk_min, min);
@@ -2875,8 +2876,8 @@ function drawDay() {
     const kd = x => { if (x.ot) return 'ot'; if (tagHas(x, '교육')) return 'edu'; if (tagHas(x, '행사')) return 'evt'; const c = WTYPES.find(t => tagHas(x, 'w:' + t.k)); return c ? 'w:' + c.k : 'base'; };
     let mpay = jh; kindKeys(ww).forEach(k => { const m = mine.filter(x => kd(x) === k).reduce((a, x) => a + paidMin(x), 0); mpay += Math.floor(m * wageOfK(ww, k) / 60); });   // 월급여 = 기본급 + 추가근무수당 + 주휴수당 (이달 1일~이 날)
     last[p.staff_id] = { cum, mpay, jh };                                                     // 합계 줄은 그 사람의 그날 마지막 기록 값
-    return `<tr class="${p.ot ? 'otrow' : ''}${unc ? ' unc' : ''}"><td><i class="sw" style="background:${s ? s.color : '#999'}"></i>${esc(p.name)}${p.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}</td>
-      <td><span class="rng">${hhmm(p.start)}~${p.end ? hhmm(p.end) : '?'}</span>${tagTxt(p) ? `<div class="tagt">${esc(tagTxt(p))}</div>` : ''}${endBadge(p) ? `<div>${endBadge(p)}</div>` : ''}${p.note && p.note !== '관리자 추가' ? `<div class="muted" style="font-size:11px">⚠ ${esc(p.note)}</div>` : ''}</td>
+    return `<tr class="${p.ot && ymd(p.start).slice(0, 7) < EVT_END ? 'otrow' : ''}${unc ? ' unc' : ''}"><td><i class="sw" style="background:${s ? s.color : '#999'}"></i>${esc(p.name)}${p.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}</td>
+      <td><span class="rng">${hhmm(p.start)}~${p.end ? hhmm(p.end) : '?'}</span>${kindTxt(p) ? `<div class="tagt">${esc(kindTxt(p))}</div>` : ''}${endBadge(p) ? `<div>${endBadge(p)}</div>` : ''}${p.note && p.note !== '관리자 추가' ? `<div class="muted" style="font-size:11px">⚠ ${esc(p.note)}</div>` : ''}</td>
       <td class="wkc">${work}</td>
       <td><b class="cum">${fmtHM(cum)}</b></td>
       <td class="jpay">${jh ? jh.toLocaleString('ko-KR') + '<small>원</small>' : '<span class="muted">-</span>'}</td>
@@ -2974,7 +2975,9 @@ function parseBulk(txt) {
     r.day = dd; r.a = a; r.b = b; r.name = m[3];
     const rest = m[8] || '', bm = rest.match(/휴게\s*(\d+)/);
     r.ot = /추가|초과|\*/.test(rest) ? 1 : 0;
-    r.tag = ['교육', '행사'].filter(t => rest.includes(t)).join(',');
+    const etcT = WTYPES.find(c => c.n === '기타');                     // '기타': 급여 탭에 기타 시급이 있으면 그 시급, 없으면 표시만
+    r.tag = ['교육', '행사'].filter(t => rest.includes(t)).concat(/기타/.test(rest) ? [etcT ? 'w:' + etcT.k : '기타'] : [])
+      .concat(WTYPES.filter(c => c.n !== '기타' && rest.includes(c.n)).map(c => 'w:' + c.k)).join(',');
     r.brk = bm ? +bm[1] : null;
     const d = new Date(dd + 'T00:00');
     if (isNaN(d) || d.getMonth() + 1 !== mo || d.getDate() !== da) r.err = '날짜 오류';
@@ -2989,10 +2992,11 @@ function parseBulk(txt) {
 }
 async function bulkPunch() {
   if (!STAFF.length) STAFF = await run(() => api('/admin/staff')) || [];
+  if (!WT_OK) await loadWT();
   const ex = `11/3 신혜라 08:00~15:00\n11/3 신혜라 15:00~15:10 추가\n11/3 한지윤 16:00~19:00`;
   const txt = await modal(`<h3>일괄 입력</h3>
     <div class="muted" style="font-size:12.5px;line-height:1.5">한 줄에 기록 하나씩: <b>날짜 이름 출근~퇴근</b><br>
-      뒤에 <b>추가</b>(추가근무)·<b>교육</b>·<b>행사</b>·<b>휴게30</b>(분)을 붙일 수 있습니다. 휴게를 안 적으면 직원 설정(자동)을 따릅니다.<br>
+      뒤에 <b>추가</b>(추가근무)·<b>교육</b>·<b>기타</b>${WTYPES.filter(c => c.n !== '기타').map(c => '·<b>' + esc(c.n) + '</b>').join('')}·<b>휴게30</b>(분)을 붙일 수 있습니다. 휴게를 안 적으면 직원 설정(자동)을 따릅니다.<br>
       종이 달력 사진을 Claude에게 보내면 이 형식으로 옮겨 드립니다.</div>
     <textarea id="bkT" rows="12" style="width:100%;font-family:inherit;font-size:14px;margin-top:8px" placeholder="${ex}">${esc(BULK_TXT)}</textarea>`, '미리보기', () => $('#bkT').value);
   if (txt == null || txt === false) return;
@@ -3012,7 +3016,7 @@ async function bulkPunch() {
   const todo = rows.filter(r => !r.err && !r.skip), bad = rows.filter(r => r.err);
   const tr = r => { const d = r.day ? new Date(r.day + 'T00:00') : null, min = r.err && !r.start ? 0 : Math.round((r.end - r.start) / MIN);
     const st = r.err ? `<span style="color:var(--bad)">✕ ${esc(r.err)}</span>` : r.skip ? `<span class="muted">${r.skip} (건너뜀)</span>` : '<span style="color:var(--ok)">저장</span>';
-    const kind = [r.ot ? '추가' : '', r.tag || '', r.brk != null ? '휴게' + r.brk : ''].filter(Boolean).join(' · ');
+    const kind = [kindTxt({ ot: r.ot, tag: r.tag }), r.brk != null ? '휴게' + r.brk : ''].filter(Boolean).join(' · ');
     return d ? `<tr><td>${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})</td><td>${esc(r.name)}</td><td>${r.a}~${r.b}${min > 0 ? (b => `<div class="muted" style="font-size:11px">${fmtH(min - b)}${brkTxt(b)}</div>`)(brkOf({ brk_min: r.brk, staff_id: r.sid, ot: r.ot, start: r.start }, min)) : ''}</td><td>${kind || '-'}</td><td>${st}</td></tr>`
       : `<tr><td colspan="4">${esc(r.raw)}</td><td>${st}</td></tr>`; };
   const go = await modal(`<h3>미리보기 — 저장 ${todo.length}건${bad.length ? ` · <span style="color:var(--bad)">확인 필요 ${bad.length}건</span>` : ''}</h3>
@@ -3255,7 +3259,7 @@ const KN = { base: '기본', edu: '교육', evt: '행사', ot: '추가' };
 const EVT_END = '2026-12';                       // 이 달부터 '행사' 시급 항목을 쓰지 않음 (지난 달 기록·명세서는 그대로)
 let WTYPES = [], WT_OK = false;                  // 이름을 정해 쓰는 시급 종류 (급여 탭 시급 설정) [{k:'c1', n:'기타', v:'80%'}] — 기록 tag 'w:c1'
 const loadWT = async () => { const r = await api('/admin/settings').catch(() => null); if (r) { WTYPES = r.wtypes || []; WT_OK = true; } return r; };
-const wtName = k => (WTYPES.find(c => 'w:' + c.k === k) || {}).n || '';
+const wtName = k => (WTYPES.find(c => 'w:' + c.k === k) || ((MYSLIP && MYSLIP.cust) || []).find(c => 'w:' + c.k === k) || {}).n || '';   // 직원 화면은 내 급여의 시급 종류 이름
 const knOf = (kd, s) => KN[kd] || (((s && s.cust) || WTYPES).find(c => 'w:' + c.k === kd) || {}).n || '기타';   // 구분 이름
 const wageOfK = (s, k) => k === 'base' ? s.wage : k === 'ot' ? (s.otWage || s.wage) : k === 'edu' ? (s.eduWage || s.wage) : k === 'evt' ? (s.evtWage || s.wage)
   : (((s.cust || []).find(c => 'w:' + c.k === k) || {}).wage || s.wage);
