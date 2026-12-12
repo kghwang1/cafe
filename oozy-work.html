@@ -1907,7 +1907,7 @@ function drawMyMonth() {                           // 이달의 근무 전체 (�
       : '<div class="muted" style="margin-top:8px">이달 근무 기록이 없습니다.</div>'}</div>`;
 }
 async function renderStaff() {
-  clearWeekCache();
+  clearWeekCache(); MODE = 'plan';                  // 직원 탭 순서: 근무기록 · 나의 근무 · 확정급여 — 처음엔 근무기록
   const wk = api('/week?from=' + WEEK); wk.catch(() => {});        // 주간표를 동시에 요청
   const st = await run(() => api('/status')); if (!st) return;
   const open = st.open, missing = st.recent.filter(p => p.status === 'missing');
@@ -2163,7 +2163,7 @@ async function renderAdmin() {
   STAFF = sf || []; const reqs = rq || [];
   PREWEEK = wk;
   const tabs = ADMPRAC ? [['tpl', tplTabLabel()], ['staff', '직원']]            // 계획수립: 주간근무표 + 이 계획의 직원
-    : [['tpl', tplTabLabel()], ['grid', '근무기록'], ['punch', '추가기록/수정'], ['req', `수정요청${reqs.length ? ' ' + reqs.length : ''}`], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];
+    : [['tpl', tplTabLabel()], ['punch', '추가기록/수정'], ['grid', '근무결과'], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];   // 수정요청 탭은 없앰
   if (!tabs.some(([k]) => k === TAB)) TAB = tabs[0][0];
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : '관리자'}</h1>${ADMPRAC
@@ -2191,7 +2191,7 @@ async function renderAdmin() {
 const staffOpts = sel => STAFF.filter(s => s.active || s.id === sel).map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
 
 function tabGrid() {
-  MODE = 'plan';                                   // 관리자 근무기록: 예정 + 실제 출퇴근을 함께
+  MODE = 'plan';                                   // 관리자 근무결과: 예정 + 실제 출퇴근을 함께
   $('#body').innerHTML = gridSection(true) + `<div class="card"><b>스케줄 추가</b>
     <label>직원</label><select id="sS">${staffOpts()}</select>
     <label>날짜</label><input type="date" id="sD" value="${ymd(Math.max(WEEK, Date.now()))}">
@@ -2818,10 +2818,10 @@ async function tabPay() {
       <div class="wrow"><span>기본근무 시급</span><span class="wi"><input type="number" id="bsW" inputmode="numeric" step="10" min="0" placeholder="${SET.minWage || 10320}" value="${SET.baseWage || SET.minWage || 10320}">원<button type="button" class="sm" id="bsMin">법정시급</button></span></div>
       <div class="muted" style="font-size:12px">기본은 법정 최저시급 ${won(SET.minWage || 10320)}입니다. 저장하면 <b>모든 직원의 시급</b>이 이 금액으로 바뀌고, 새 직원도 이 금액으로 등록됩니다. (한 사람만 다르게 하려면 저장 뒤 직원 탭에서 고치세요)</div>
       <div class="wrow"><span>추가근무 시급</span><span class="wi"><input type="number" id="otW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.otWage || ''}">원</span></div>
-      <div class="muted" style="font-size:12px">근무기록에서 <b>추가근무</b>로 체크한 기록에만 적용됩니다. 비워 두면 기본 시급으로 계산합니다.${SET.minWage ? ` (참고: 법정시급의 1.5배 = ${won(Math.round(SET.minWage * 1.5))})` : ''}</div>
+      <div class="muted" style="font-size:12px">추가기록/수정에서 <b>추가근무</b>로 체크한 기록에만 적용됩니다. 비워 두면 기본 시급으로 계산합니다.${SET.minWage ? ` (참고: 법정시급의 1.5배 = ${won(Math.round(SET.minWage * 1.5))})` : ''}</div>
       <div class="wrow"><span>교육 시급</span><span class="wi"><input type="number" id="edW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.eduWage || ''}">원</span></div>
       <div class="wrow"><span>행사 시급</span><span class="wi"><input type="number" id="evW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.evtWage || ''}">원</span></div>
-      <div class="muted" style="font-size:12px">근무기록에서 <b>교육</b>·<b>행사</b>로 체크한 기록에 적용됩니다. 비워 두면 기본 시급. 한 기록에 여러 개를 체크하면 추가 → 교육 → 행사 순으로 하나만 적용됩니다.</div>
+      <div class="muted" style="font-size:12px">추가기록/수정에서 <b>교육</b>·<b>행사</b>로 체크한 기록에 적용됩니다. 비워 두면 기본 시급. 한 기록에 여러 개를 체크하면 추가 → 교육 → 행사 순으로 하나만 적용됩니다.</div>
       <button class="pri" id="wSave" style="width:100%;margin-top:10px">시급 저장</button></div>
     <div class="card"><b>${PAY.month} 인건비 합계: ${won(sum)}</b><div class="muted">휴게시간 차감: 근무기록/수정에서 휴게를 적은 날은 적은 시간만큼. 그 밖의 날은 직원 탭에서 "휴게시간 사용"인 사람만 출근~퇴근 4시간 이상 30분, 8시간 이상 1시간 (추가근무 기록은 휴게 없음)<br><b>확정한 달은 확정 때의 금액이 그대로 유지</b>됩니다. 설정·기록을 바꿔도 변하지 않고, '다시 확정'이나 '확정 취소'를 할 때만 바뀝니다.</div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -3536,7 +3536,7 @@ async function tabStaff() {
     const s = STAFF.find(x => x.id === +b.dataset.sx);
     if (!await modal(`<h3>직원 삭제</h3><b>${esc(s.name)}</b> 직원을 삭제할까요?
       <div class="muted" style="margin-top:8px;font-size:13px;line-height:1.6">· 직원 목록, 근무표, 앞으로의 근무 예정에서 빠지고 이 PIN으로는 로그인할 수 없습니다.<br>
-      · 지난 출퇴근 기록과 급여명세서는 그대로 남아 급여 탭과 근무기록에서 볼 수 있습니다 (근로기록은 3년 보관).<br>
+      · 지난 출퇴근 기록과 급여명세서는 그대로 남아 급여 탭과 근무결과에서 볼 수 있습니다 (근로기록은 3년 보관).<br>
       · 잠시 쉬는 직원이면 삭제 대신 [수정]에서 "재직 중"을 끄세요.</div>`, '삭제')) return;
     const r = await run(() => api('/admin/staff/delete', { id: s.id }));
     if (r) { toast(r.kept ? `${s.name} 삭제 (지난 기록 ${r.punches}건은 보관)` : `${s.name} 삭제했습니다`, 3500); renderAdmin(); }
