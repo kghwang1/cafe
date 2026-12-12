@@ -232,6 +232,10 @@ body.practice{background:#fff4e0}
 .dayt td.mpay{white-space:nowrap;font-weight:700;color:#2e5e3a}.dayt td.mpay small{font-weight:400;color:#777;margin-left:1px}.dayt tr.sum td{color:#231f1c;font-weight:700;border-top:2px solid var(--line)}
 .dayt .mnote{font-size:12.5px;color:#5b3a29;min-width:70px;white-space:normal!important}
 .dayt td.wkc{background:transparent}
+.dayt th.cck,.dayt td.cck{text-align:center;white-space:nowrap}.dayt td.cck input{width:22px;height:22px;accent-color:#2e7d32;cursor:pointer}.dayt td.cck small{display:block;font-size:10.5px;color:#b26a00;margin-top:2px}
+.dayt tr.unc td{background:#fff8e1}.dayt tr.unc td.cck small{color:#b26a00;font-weight:700}
+.cunc{position:absolute;top:2px;left:3px;font-style:normal;font-size:9.5px;font-weight:800;color:#b26a00;background:#ffe9b3;border-radius:99px;padding:0 4px;line-height:14px}.cday.on .cunc{background:#fff}
+.wl tr.unc td{color:#9a9a9a}.wl tr.unc td.uncl{color:#c62828;font-weight:700}
 .dayt .hn{color:#a07800}
 .dayt .wk .hn{color:#8b1a1a}
 .dayt td.wkc,.dayt td.wkc .wk,.dayt td.wkc .wk .hn,.dayt tr.sum .wk,.dayt tr.sum .wk .hn{color:#c62828}
@@ -283,6 +287,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 계약날짜 이전 주는 주휴수당 없음 (계약날짜가 있는 직원만)
 // 2026-12-10 : 주휴 기준 = 계약시간과 그 주 실근무 중 적은 쪽 (실근무가 계약보다 적은 주는 실근무로)
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
+// 2026-12-12 : 근무 확인(punch.confirmed) — 직원이 입력한 기록은 관리자가 확인(/admin/punch/confirm)해야 급여에 들어감. 관리자가 넣거나 고친 기록은 바로 확인됨. 예전 기록은 확인된 것으로 봄(confirmed 비어 있음)
 // 2026-11-09 : 지출분석 월세(rent)·부가가치세(vat) 저장
 // 2026-11-08 : 지출분석(/cost) — 달마다 본사 주문·전기세·수도세·추가 항목 저장, 그 달 급여 합계
 // 필요한 설정
@@ -397,7 +402,7 @@ async function ensureSettings(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payslip (staff_id INTEGER NOT NULL, month TEXT NOT NULL, data TEXT, at INTEGER, PRIMARY KEY(staff_id, month))').run();
   // 출퇴근 방식 변경으로 추가된 칸 (이미 있으면 무시)
-  for (const col of ['plan_start INTEGER', 'plan_end INTEGER', 'raw_start INTEGER', 'raw_end INTEGER', 'end_type TEXT', 'brk_min INTEGER', 'memo TEXT', 'ot INTEGER', 'tag TEXT']) {   // brk_min: 기록한 휴게(분), 비어 있으면 자동 계산
+  for (const col of ['plan_start INTEGER', 'plan_end INTEGER', 'raw_start INTEGER', 'raw_end INTEGER', 'end_type TEXT', 'brk_min INTEGER', 'memo TEXT', 'ot INTEGER', 'tag TEXT', 'confirmed INTEGER']) {   // brk_min: 기록한 휴게(분), 비어 있으면 자동 계산
     try { await env.DB.prepare('ALTER TABLE punch ADD COLUMN ' + col).run(); } catch (e) { }
   }
   try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN use_break INTEGER NOT NULL DEFAULT 1').run(); } catch (e) { } // 휴게시간 사용 여부
@@ -421,6 +426,10 @@ async function ensureSettings(env) {
   try { await env.DB.prepare('ALTER TABLE stock_item ADD COLUMN base TEXT').run(); } catch (e) { }
   try { await env.DB.prepare('ALTER TABLE stock_log ADD COLUMN buy TEXT').run(); } catch (e) { }
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS device (token TEXT PRIMARY KEY, role TEXT NOT NULL, staff_id INTEGER, ua TEXT, created INTEGER, seen INTEGER)').run();
+  if (!(await env.DB.prepare("SELECT v FROM settings WHERE k='punch_conf_mig'").first())) {   // 한 번만: 직원 '기록하기'로 넣은 기록은 미확인으로 시작
+    await env.DB.batch([env.DB.prepare("UPDATE punch SET confirmed=0 WHERE confirmed IS NULL AND note='직원 기록'"),
+      env.DB.prepare("INSERT OR REPLACE INTO settings(k,v) VALUES('punch_conf_mig','1')")]);
+  }
   READY[key] = true;
   if (env.PRACTICE && !(await env.DB.prepare('SELECT COUNT(*) c FROM staff').first()).c) await seedPractice(env);
 }
@@ -539,10 +548,15 @@ async function computePay(env, month, onlyId) {
   const contractAt = (sid, ym) => { let c = null; contracts.forEach(r => { if (r.staff_id === sid && r.month <= ym) c = r; }); return c; };
   const out = staff.map(s => {
     const mine = rows.filter(r => r.staff_id === s.id);
-    const weeks = {}, shifts = [];
+    const weeks = {}, shifts = [], unconfShifts = [], uncW = {};
     for (const r of mine) {
       const min = Math.round((r.end - r.start) / MIN), brk = r.brk_min != null ? Math.min(+r.brk_min, min) : breakMin(min, r.ot ? 0 : useBrkAt(s, r.start)), paid = min - brk;   // 순서: 직원 설정(기본) → 기록에 적은 휴게가 있으면 그 값
       const w = weekStart(r.start), ot = r.ot ? 1 : 0;
+      if (r.confirmed === 0) {                                     // 관리자가 아직 확인하지 않은 기록: 급여·주휴에 넣지 않고 목록만 따로
+        uncW[w] = (uncW[w] || 0) + 1; if (weeks[w] == null) weeks[w] = 0;
+        if (r.start >= from && r.start < to) unconfShifts.push({ id: r.id, start: r.start, end: r.end, min, brk, paid, ot, tag: r.tag || null, kind: KIND(r), unconf: 1 });
+        continue;
+      }
       if (!ot) weeks[w] = (weeks[w] || 0) + paid;                 // 추가근무는 주휴 기준 시간(소정근로)에서 뺀다
       if (r.start >= from && r.start < to) shifts.push({ id: r.id, start: r.start, end: r.end, min, brk, paid, ot, tag: r.tag || null, kind: KIND(r), edited: r.edited, end_type: r.end_type, memo: r.memo || null });
     }
@@ -569,6 +583,7 @@ async function computePay(env, month, onlyId) {
       const base = useAct ? mins : c.weekly_min, basis = useAct ? 'actual' : 'contract';
       let reason = '';
       if (we > nowT) reason = '이번 주 진행 중 (주가 끝나면 계산)';
+      else if (uncW[w]) reason = `미확인 근무 ${uncW[w]}건 (확인/수정에서 확인하면 계산)`;
       else if (base < WEEK_LIMIT_MIN) reason = !useAct ? `주 15시간 미만 계약 (계약 주 ${+(base / 60).toFixed(1)}시간)` : `주 15시간 미만 (실근무 ${+(mins / 60).toFixed(1)}시간)`;
       else if (missed) reason = `예정일 결근 ${missed}일`;
       else if ((!s.active || s.deleted) && lw < we) reason = '퇴사 (다음 주 근로 없음)';
@@ -580,8 +595,8 @@ async function computePay(env, month, onlyId) {
     const overWeeks = Object.entries(weeks).filter(([, v]) => v >= WEEK_LIMIT_MIN).map(([w, v]) => ({ week: +w, minutes: v }));
     const pc = pending.find(x => x.staff_id === s.id);
     const ded = dedOf(s.id), dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
-    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, pay: basePay + otPay + eduPay + evtPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + juhu, ded, dedTotal, shifts, overWeeks, unresolved: pc ? pc.c : 0 };
-  }).filter(x => onlyId || x.shifts.length || x.unresolved || x.active || x.juhu);
+    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, pay: basePay + otPay + eduPay + evtPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + juhu, ded, dedTotal, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
+  }).filter(x => onlyId || x.shifts.length || x.unconfShifts.length || x.unresolved || x.active || x.juhu);
   return { month: `${y}-${String(mo).padStart(2, '0')}`, staff: out };
 }
 
@@ -598,7 +613,7 @@ async function payFixed(env, month, onlyId) {
   const out = r.staff.map(live => {
     const c = snaps[live.id]; if (!c) return live;
     const same = c.d.payTotal != null ? live.payTotal : live.pay;
-    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
+    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, unconfShifts: live.unconfShifts, unconfN: live.unconfN, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
   });
   Object.keys(snaps).forEach(sid => { if (!out.some(x => x.id === +sid)) out.push(Object.assign({}, snaps[sid].d, { id: +sid, confirmedAt: snaps[sid].at, fixed: true, changed: false })); });   // 확정 뒤 기록이 지워져 계산 대상에서 빠진 직원도 확정본은 보여 줌
   r.staff = out;
@@ -1064,7 +1079,7 @@ async function route(req, env) {
       }
       if (await overlap(env, 'punch', id, start, start + 1)) return err('이 시간에 이미 근무 기록이 있습니다. 사장님께 문의하세요.', 409);
       if (warns.length && !b.confirm) return json({ needConfirm: true, warns });
-      const r = await env.DB.prepare("INSERT INTO punch(staff_id,start,status,note,created,plan_start,plan_end,raw_start) VALUES(?,?, 'open', ?, ?, ?, ?, ?)")
+      const r = await env.DB.prepare("INSERT INTO punch(staff_id,start,status,note,created,plan_start,plan_end,raw_start,confirmed) VALUES(?,?, 'open', ?, ?, ?, ?, ?, 0)")
         .bind(id, start, warns.join(' / ') || null, now, sch ? sch.start : null, sch ? sch.end : null, now).run();
       await log(env, r.meta.last_row_id, 'in', null, { start, raw: now });
       return json({ ok: true, at: start, raw: now, planEnd: sch ? sch.end : null });
@@ -1156,10 +1171,10 @@ async function route(req, env) {
       if (await monthLocked(s)) return err('급여가 확정된 달이라 기록할 수 없습니다. 관리자에게 문의하세요.', 409);
       if (await overlap(env, 'punch', id, s, e, pid)) return err('본인의 다른 근무 기록과 시간이 겹칩니다.', 409);
       if (pid) {
-        await env.DB.prepare("UPDATE punch SET start=?,end=?,status='done',edited=1 WHERE id=?").bind(s, e, pid).run();
+        await env.DB.prepare("UPDATE punch SET start=?,end=?,status='done',edited=1,confirmed=0 WHERE id=?").bind(s, e, pid).run();   // 직원이 고치면 다시 미확인
         await log(env, pid, 'staff_edit', before, { start: s, end: e });
       } else {
-        const r = await env.DB.prepare("INSERT INTO punch(staff_id,start,end,status,edited,created,note) VALUES(?,?,?,'done',0,?,'직원 기록')").bind(id, s, e, now).run();
+        const r = await env.DB.prepare("INSERT INTO punch(staff_id,start,end,status,edited,created,note,confirmed) VALUES(?,?,?,'done',0,?,'직원 기록',0)").bind(id, s, e, now).run();
         await log(env, r.meta.last_row_id, 'staff_add', null, { start: s, end: e });
       }
       return json({ ok: true });
@@ -1462,13 +1477,21 @@ async function route(req, env) {
     if (await overlap(env, 'punch', sid, s, e, +b.id || 0)) return err('이 직원의 다른 근무 기록과 시간이 겹칩니다.', 409);
     if (b.id) {
       const before = await env.DB.prepare('SELECT * FROM punch WHERE id=?').bind(+b.id).first();
-      await env.DB.prepare("UPDATE punch SET staff_id=?,start=?,end=?,brk_min=?,ot=?,tag=?,status='done',edited=1 WHERE id=?").bind(sid, s, e, bm, ot, tag, +b.id).run();
+      await env.DB.prepare("UPDATE punch SET staff_id=?,start=?,end=?,brk_min=?,ot=?,tag=?,status='done',edited=1,confirmed=1 WHERE id=?").bind(sid, s, e, bm, ot, tag, +b.id).run();
       await log(env, +b.id, 'admin_edit', before, { staff_id: sid, start: s, end: e, brk_min: bm, ot, tag });
     } else {
-      const r = await env.DB.prepare("INSERT INTO punch(staff_id,start,end,brk_min,ot,tag,status,edited,created,note) VALUES(?,?,?,?,?,?,'done',1,?, '관리자 추가')").bind(sid, s, e, bm, ot, tag, now).run();
+      const r = await env.DB.prepare("INSERT INTO punch(staff_id,start,end,brk_min,ot,tag,status,edited,created,note,confirmed) VALUES(?,?,?,?,?,?,'done',1,?, '관리자 추가',1)").bind(sid, s, e, bm, ot, tag, now).run();
       await log(env, r.meta.last_row_id, 'admin_add', null, { staff_id: sid, start: s, end: e, brk_min: bm, ot, tag });
     }
     return json({ ok: true });
+  }
+  if (p === '/admin/punch/confirm' && m === 'POST') {       // 근무 확인 체크: ids(여러 개) 또는 id, on=true/false
+    const ids = (Array.isArray(b.ids) ? b.ids : [b.id]).map(Number).filter(n => n > 0).slice(0, 200);
+    if (!ids.length) return err('잘못된 요청입니다.');
+    const on = b.on ? 1 : 0;
+    await env.DB.batch(ids.map(i => env.DB.prepare("UPDATE punch SET confirmed=? WHERE id=? AND status='done'").bind(on, i)));
+    for (const i of ids) await log(env, i, on ? 'admin_confirm' : 'admin_unconfirm', null, { confirmed: on });
+    return json({ ok: true, n: ids.length, on });
   }
   if (p === '/admin/punch/memo' && m === 'POST') {          // 관리자 기록(메모)
     const memo = String(b.memo || '').trim().slice(0, 300);
@@ -1494,10 +1517,10 @@ async function route(req, env) {
       if (await overlap(env, 'punch', r.staff_id, r.start, r.end, r.punch_id || 0)) return err('승인하면 다른 기록과 겹칩니다. 기록 탭에서 직접 수정하세요.', 409);
       if (r.punch_id) {
         const before = await env.DB.prepare('SELECT * FROM punch WHERE id=?').bind(r.punch_id).first();
-        await env.DB.prepare("UPDATE punch SET start=?,end=?,status='done',edited=1 WHERE id=?").bind(r.start, r.end, r.punch_id).run();
+        await env.DB.prepare("UPDATE punch SET start=?,end=?,status='done',edited=1,confirmed=1 WHERE id=?").bind(r.start, r.end, r.punch_id).run();
         await log(env, r.punch_id, 'request_approve', before, { start: r.start, end: r.end, reason: r.reason });
       } else {
-        const ins = await env.DB.prepare("INSERT INTO punch(staff_id,start,end,status,edited,created,note) VALUES(?,?,?,'done',1,?,?)")
+        const ins = await env.DB.prepare("INSERT INTO punch(staff_id,start,end,status,edited,created,note,confirmed) VALUES(?,?,?,'done',1,?,?,1)")
           .bind(r.staff_id, r.start, r.end, now, '요청 승인: ' + (r.reason || '')).run();
         await log(env, ins.meta.last_row_id, 'request_add', null, { start: r.start, end: r.end, reason: r.reason });
       }
@@ -2320,7 +2343,7 @@ async function renderAdmin() {
   STAFF = sf || []; const reqs = rq || [];
   PREWEEK = wk;
   const tabs = ADMPRAC ? [['tpl', tplTabLabel()], ['staff', '직원']]            // 계획수립: 주간근무표 + 이 계획의 직원
-    : [['tpl', tplTabLabel()], ['punch', '추가기록/수정'], ['grid', '근무확인'], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];   // 수정요청 탭은 없앰
+    : [['tpl', tplTabLabel()], ['punch', '확인/수정'], ['grid', '근무확인'], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];   // 수정요청 탭은 없앰
   if (!tabs.some(([k]) => k === TAB)) TAB = tabs[0][0];
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : '관리자'}</h1>${ADMPRAC
@@ -2729,9 +2752,10 @@ function drawCal(y, m) {
     const key = `${PMONTH}-${pad(d)}`, dow = new Date(y, m - 1, d).getDay();
     const mine = PROWS.filter(p => ymd(p.start) === key);
     const bad = mine.some(p => p.status === 'missing' || p.status === 'open');
+    const unc = mine.filter(p => p.status === 'done' && p.confirmed === 0).length;   // 관리자가 아직 확인하지 않은 기록
     const names = [...new Map(mine.map(p => [p.staff_id, p])).values()];
     html += `<button class="cday ${key === PDAY ? 'on' : ''} ${key === today ? 'today' : ''} ${dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}" data-cd="${key}">
-      <span class="cn">${d}</span>${bad ? '<i class="cbad">!</i>' : ''}
+      <span class="cn">${d}</span>${bad ? '<i class="cbad">!</i>' : ''}${unc ? `<i class="cunc" title="미확인 ${unc}건">미확인</i>` : ''}
       <span class="cdots">${names.map(p => { const s = STAFF.find(x => x.id === p.staff_id); return `<i style="background:${s ? s.color : '#999'}"></i>`; }).join('')}</span></button>`;
   }
   $('#cal').innerHTML = html;
@@ -2749,7 +2773,8 @@ function drawDay() {
     else if (p.status === 'open') work = '<span class="badge ok">근무중</span>';
     else { const min = Math.round((p.end - p.start) / MIN), b = brkOf(p, min); sum += min - b;
       work = `<b class="wk">${fmtHM(min - b)}</b>${b ? `<div class="muted" style="font-size:11.5px">휴게 ${b}분${p.brk_min == null ? '(자동)' : ''}</div>` : ''}`; }
-    const upto = x => x.staff_id === p.staff_id && (ymd(x.start) < PDAY || (ymd(x.start) === PDAY && x.start <= p.start));   // 이달 1일~이 기록까지 (같은 날 여러 번이면 차례로 쌓임)
+    const upto = x => x.staff_id === p.staff_id && x.confirmed !== 0 && (ymd(x.start) < PDAY || (ymd(x.start) === PDAY && x.start <= p.start));   // 확인한 기록만 (미확인은 급여에 안 들어감)
+    const unc = p.status === 'done' && p.confirmed === 0, canChk = p.status === 'done';   // 이달 1일~이 기록까지 (같은 날 여러 번이면 차례로 쌓임)
     const cum = PROWS.filter(upto).reduce((a, x) => a + paidMin(x), 0);
     const s = STAFF.find(x => x.id === p.staff_id);
     const dayEnd = new Date(PDAY + 'T00:00').getTime() + DAY;
@@ -2758,24 +2783,39 @@ function drawDay() {
     const kd = x => x.ot ? 'ot' : tagHas(x, '교육') ? 'edu' : tagHas(x, '행사') ? 'evt' : 'base';
     let mpay = jh; ['base', 'ot', 'edu', 'evt'].forEach(k => { const m = mine.filter(x => kd(x) === k).reduce((a, x) => a + paidMin(x), 0); mpay += Math.floor(m * (k === 'base' ? wg : (ww[k] || wg)) / 60); });   // 월급여 = 기본급 + 추가근무수당 + 주휴수당 (이달 1일~이 날)
     last[p.staff_id] = { cum, mpay, jh };                                                     // 합계 줄은 그 사람의 그날 마지막 기록 값
-    return `<tr${p.ot ? ' class="otrow"' : ''}><td><i class="sw" style="background:${s ? s.color : '#999'}"></i>${esc(p.name)}${p.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}</td>
+    return `<tr class="${p.ot ? 'otrow' : ''}${unc ? ' unc' : ''}"><td><i class="sw" style="background:${s ? s.color : '#999'}"></i>${esc(p.name)}${p.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}</td>
       <td><span class="rng">${hhmm(p.start)}~${p.end ? hhmm(p.end) : '?'}</span>${tagTxt(p) ? `<div class="tagt">${esc(tagTxt(p))}</div>` : ''}${endBadge(p) ? `<div>${endBadge(p)}</div>` : ''}${p.note && p.note !== '관리자 추가' ? `<div class="muted" style="font-size:11px">⚠ ${esc(p.note)}</div>` : ''}</td>
       <td class="wkc">${work}</td>
       <td><b class="cum">${fmtHM(cum)}</b></td>
       <td class="jpay">${jh ? jh.toLocaleString('ko-KR') + '<small>원</small>' : '<span class="muted">-</span>'}</td>
       <td class="mpay">${mpay.toLocaleString('ko-KR')}<small>원</small></td>
+      <td class="cck">${canChk ? `<input type="checkbox" data-pc="${p.id}" ${unc ? '' : 'checked'} aria-label="근무 확인">${unc ? '<small>미확인</small>' : ''}` : '<span class="muted">-</span>'}</td>
       <td class="cmemo"><textarea data-pm="${p.id}" rows="2" placeholder="기록">${esc(p.memo || '')}</textarea><div class="mst" id="mst${p.id}"></div></td>
       <td class="cact"><button class="sm" data-pe="${p.id}">수정</button><button class="sm" data-pd="${p.id}">삭제</button></td></tr>`;
   }).join('');
   Object.values(last).forEach(v => { cumSum += v.cum; paySum += v.mpay; jhSum += v.jh; });
   $('#dayBox').innerHTML = `<div class="gridhead"><b style="font-size:17px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>
-      <button class="sm pri" id="pAdd" style="flex:0 0 auto">+ 기록 추가</button></div>
-    ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무자</th><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th><th>주휴수당</th><th>월급여<br><small>(이 날까지)</small></th><th>기록</th><th></th></tr>${body}
-      <tr class="sum"><td colspan="2">합계</td><td><b class="wk">${fmtHM(sum)}</b></td><td><b class="cum">${fmtHM(cumSum)}</b></td><td class="jpay"><b>${jhSum.toLocaleString('ko-KR')}</b><small>원</small></td><td class="mpay"><b>${paySum.toLocaleString('ko-KR')}</b><small>원</small></td><td></td><td></td></tr></table></div>
+      <span style="display:flex;gap:6px;flex:0 0 auto">${list.some(p => p.status === 'done' && p.confirmed === 0) ? '<button class="sm" id="pChkAll">✓ 이 날 모두 확인</button>' : ''}<button class="sm pri" id="pAdd">+ 기록 추가</button></span></div>
+    ${list.some(p => p.status === 'done' && p.confirmed === 0) ? '<div class="warnlist" style="background:#fff8e1;margin-top:8px">직원이 입력한 <b>미확인</b> 기록이 있습니다. 시간을 확인하고 <b>확인</b> 칸을 체크하세요. 체크한 기록만 급여에 들어갑니다.</div>' : ''}
+    ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무자</th><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th><th>주휴수당</th><th>월급여<br><small>(이 날까지)</small></th><th class="cck">확인</th><th>기록</th><th></th></tr>${body}
+      <tr class="sum"><td colspan="2">합계</td><td><b class="wk">${fmtHM(sum)}</b></td><td><b class="cum">${fmtHM(cumSum)}</b></td><td class="jpay"><b>${jhSum.toLocaleString('ko-KR')}</b><small>원</small></td><td class="mpay"><b>${paySum.toLocaleString('ko-KR')}</b><small>원</small></td><td></td><td></td><td></td></tr></table></div>
       <div class="muted swipehint" style="font-size:11.5px;margin-top:6px">← 표를 옆으로 밀면 수정 · 삭제 버튼이 보입니다</div>
+      <div class="muted" style="font-size:11.5px;margin-top:6px">확인: 직원이 입력한 기록은 확인 칸을 체크해야 급여에 들어갑니다 (월누계·주휴수당·월급여도 확인한 기록만). 관리자가 추가하거나 [수정]으로 저장한 기록은 자동으로 확인됩니다.</div>
       <div class="muted" style="font-size:11.5px;margin-top:6px">기록 칸은 쓰고 칸 밖을 누르면 저장됩니다. 월누계: 이달 1일부터 이 날까지 휴게를 뺀 근무시간. 주휴수당: 이 날까지 끝난 주 중 조건(주 15시간 이상·개근)을 채운 주. 월급여: 시급 × 월누계 + 주휴수당 (추가근무로 체크한 기록은 추가근무 시급으로 계산)</div>`
       : '<div class="muted" style="margin-top:10px">이 날은 근무 기록이 없습니다.</div>'}`;
   $('#pAdd').onclick = () => editPunch(null, false, PDAY);
+  const setConf = async (ids, on) => {                                  // 근무 확인 체크 → 서버 저장 → 월누계·주휴·월급여 다시 계산
+    const r = await run(() => api('/admin/punch/confirm', { ids, on }));
+    if (!r) return false;
+    PROWS.forEach(p => { if (ids.includes(p.id)) p.confirmed = on ? 1 : 0; });
+    const pay = await api('/admin/pay?month=' + PMONTH).catch(() => null);
+    if (pay) pay.staff.forEach(s => { PJUHU[s.id] = s.juhuWeeks || []; });
+    const [yy, mm] = PMONTH.split('-').map(Number); drawCal(yy, mm); drawDay();
+    toast(on ? (ids.length > 1 ? `${ids.length}건을 확인했습니다` : '확인했습니다. 급여에 들어갑니다') : '확인을 풀었습니다. 급여에서 빠집니다');
+    return true;
+  };
+  document.querySelectorAll('[data-pc]').forEach(c => c.onchange = async () => { c.disabled = true; if (!await setConf([+c.dataset.pc], c.checked)) { c.checked = !c.checked; c.disabled = false; } });
+  if ($('#pChkAll')) $('#pChkAll').onclick = () => setConf(list.filter(p => p.status === 'done' && p.confirmed === 0).map(p => p.id), true);
   document.querySelectorAll('[data-pm]').forEach(t => {          // 기록 칸: 칸을 벗어나면 저장
     const st = $('#mst' + t.dataset.pm);
     const save = async () => { const p = PROWS.find(x => x.id === +t.dataset.pm), v = t.value.trim();
@@ -2975,16 +3015,17 @@ async function tabPay() {
   const sum = PAY.staff.reduce((a, s) => a + totOf(s), 0);
   const confAt = PAY.staff.map(s => s.confirmedAt).filter(Boolean).sort().pop();
   const unres = PAY.staff.reduce((a, s) => a + s.unresolved, 0);
+  const uncN = PAY.staff.reduce((a, s) => a + (s.unconfN || 0), 0);   // 관리자가 확인하지 않은 근무 (급여에 안 들어감)
   const chg = PAY.staff.filter(s => s.confirmedAt && s.changed);   // 확정 뒤 현재 계산값이 달라진 직원
   const NEWM = slipIsNew(PAY.month), shownTot = s => NEWM ? totOf(s) - (s.dedTotal || 0) : totOf(s), shownLive = s => NEWM ? s.liveTotal - (s.liveDedTotal || 0) : s.liveTotal;   // 새 양식 달: 실지급액(지급 − 공제)으로 비교
   $('#paybody').innerHTML = `<div class="card wagecard"><b>시급 설정</b>
       <div class="wrow"><span>기본근무 시급</span><span class="wi"><input type="number" id="bsW" inputmode="numeric" step="10" min="0" placeholder="${SET.minWage || 10320}" value="${SET.baseWage || SET.minWage || 10320}">원<button type="button" class="sm" id="bsMin">법정시급</button></span></div>
       <div class="muted" style="font-size:12px">기본은 법정 최저시급 ${won(SET.minWage || 10320)}입니다. 저장하면 <b>모든 직원의 시급</b>이 이 금액으로 바뀌고, 새 직원도 이 금액으로 등록됩니다. (한 사람만 다르게 하려면 저장 뒤 직원 탭에서 고치세요)</div>
       <div class="wrow"><span>추가근무 시급</span><span class="wi"><input type="number" id="otW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.otWage || ''}">원</span></div>
-      <div class="muted" style="font-size:12px">추가기록/수정에서 <b>추가근무</b>로 체크한 기록에만 적용됩니다. 비워 두면 기본 시급으로 계산합니다.${SET.minWage ? ` (참고: 법정시급의 1.5배 = ${won(Math.round(SET.minWage * 1.5))})` : ''}</div>
+      <div class="muted" style="font-size:12px">확인/수정에서 <b>추가근무</b>로 체크한 기록에만 적용됩니다. 비워 두면 기본 시급으로 계산합니다.${SET.minWage ? ` (참고: 법정시급의 1.5배 = ${won(Math.round(SET.minWage * 1.5))})` : ''}</div>
       <div class="wrow"><span>교육 시급</span><span class="wi"><input type="number" id="edW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.eduWage || ''}">원</span></div>
       <div class="wrow"><span>행사 시급</span><span class="wi"><input type="number" id="evW" inputmode="numeric" step="10" min="0" placeholder="비우면 기본 시급" value="${SET.evtWage || ''}">원</span></div>
-      <div class="muted" style="font-size:12px">추가기록/수정에서 <b>교육</b>·<b>행사</b>로 체크한 기록에 적용됩니다. 비워 두면 기본 시급. 한 기록에 여러 개를 체크하면 추가 → 교육 → 행사 순으로 하나만 적용됩니다.</div>
+      <div class="muted" style="font-size:12px">확인/수정에서 <b>교육</b>·<b>행사</b>로 체크한 기록에 적용됩니다. 비워 두면 기본 시급. 한 기록에 여러 개를 체크하면 추가 → 교육 → 행사 순으로 하나만 적용됩니다.</div>
       <button class="pri" id="wSave" style="width:100%;margin-top:10px">시급 저장</button></div>
     <div class="card"><b>${PAY.month} 인건비 합계: ${won(sum)}</b><div class="muted">휴게시간 차감: 근무기록/수정에서 휴게를 적은 날은 적은 시간만큼. 그 밖의 날은 직원 탭에서 "휴게시간 사용"인 사람만 출근~퇴근 4시간 이상 30분, 8시간 이상 1시간 (추가근무 기록은 휴게 없음)<br><b>확정한 달은 확정 때의 금액이 그대로 유지</b>됩니다. 설정·기록을 바꿔도 변하지 않고, '다시 확정'이나 '확정 취소'를 할 때만 바뀝니다.</div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -2996,7 +3037,7 @@ async function tabPay() {
       <div class="muted" style="margin-top:6px">확정하면 알바가 자기 PIN으로 로그인해 <b>확정급여</b>에서 본인 명세서만 볼 수 있습니다.</div>
       ${chg.length ? `<div class="warnlist" style="margin-top:8px">확정 뒤 설정·기록이 바뀌어 현재 계산과 다른 직원이 있습니다. 화면과 명세서에는 <b>확정 금액</b>이 표시됩니다.<br>${chg.map(s => `${esc(s.name)} 확정 ${won(shownTot(s))} → 현재 계산 ${won(shownLive(s))}`).join('<br>')}<br><span class="muted">현재 계산 값으로 바꾸려면 '다시 확정'을 누르세요.</span></div>` : ''}</div>` +
     PAY.staff.map(s => `<div class="card" style="border-left:5px solid ${s.color}">
-      <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${s.changed ? ' <span class="badge warn">현재 계산과 다름</span>' : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
+      <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${s.changed ? ' <span class="badge warn">현재 계산과 다름</span>' : ''}${s.unconfN ? ` <span class="badge warn">미확인 ${s.unconfN}건</span>` : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
       <table class="pay t6" style="margin-top:6px"><tr><th>근로일수</th><th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th><th>시급</th></tr>
       <tr><td>${s.days}일</td><td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td><td>${won(s.wage)}</td></tr></table>
       <table class="pay bx" style="margin-top:8px"><tr>${payItems(s).map(x => `<th>${x.n}</th>`).join('')}<th>주휴</th><th>월급여</th></tr>
@@ -3009,6 +3050,7 @@ async function tabPay() {
         <div class="dedbtn"><button class="sm" data-dauto="${s.id}">자동 계산</button><button class="sm pri" data-dsave="${s.id}">공제 저장</button><span class="muted" style="font-size:12px" data-dsum="${s.id}">공제 ${won(ld)} · 실지급액 ${won(lt - ld)}</span></div>
         <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.6">자동 계산은 4칸이 모두 비어 있을 때만 됩니다 (월 지급액 ${won(lt)} 기준 2026년 요율 어림값, 입력한 값은 덮어쓰지 않음). 실제 고지서 금액과 다르면 고쳐서 저장하세요. 산재보험은 근로자 부담이 없어 0원입니다.${s.confirmedAt ? '<br>확정한 달은 저장 뒤 <b>다시 확정</b>을 눌러야 명세서에 반영됩니다.' : ''}</div></div>`; })() : ''}
       ${s.unresolved ? `<div class="warnlist" style="background:#fde3e3">⚠ 퇴근누락/근무중 기록 ${s.unresolved}건이 계산에서 빠졌습니다. 기록 탭에서 정리하세요.</div>` : ''}
+      ${s.unconfN ? `<div class="warnlist" style="background:#fff8e1">미확인 근무 ${s.unconfN}건은 급여에 들어가지 않았습니다. 확인/수정에서 시간을 확인하고 체크하세요. (근무내역에서 '미확인'으로 보입니다)</div>` : ''}
       <div style="margin-top:10px"><button class="sm" data-wl="${s.id}">📋 근무내역</button></div>
       <div class="slip wlin" id="wl${s.id}" hidden></div>
     </div>`).join('');
@@ -3051,7 +3093,7 @@ async function tabPay() {
   document.querySelectorAll('[data-wl]').forEach(b => b.onclick = () => {
     const s = PAY.staff.find(x => x.id === +b.dataset.wl), box = $('#wl' + s.id);
     if (!box.hidden) { box.hidden = true; b.textContent = '📋 근무내역'; return; }
-    box.innerHTML = workListHTML(s); box.hidden = false; b.textContent = '📋 근무내역 닫기';
+    box.innerHTML = workListHTML(s, true, true); box.hidden = false; b.textContent = '📋 근무내역 닫기';
   });
   document.querySelectorAll('[data-slip]').forEach(b => b.onclick = () => { const s = PAY.staff.find(x => x.id === +b.dataset.slip); showSlip(s, PAY.month, s.confirmedAt ? `<span class="stamp ok">확정 ${ymd(s.confirmedAt)}</span>` : '<span class="stamp wip">확정 전</span>'); });
   document.querySelectorAll('[data-send]').forEach(b => b.onclick = () => sendSlip(PAY.staff.find(x => x.id === +b.dataset.send), PAY.month));
@@ -3060,6 +3102,7 @@ async function tabPay() {
     const ok = await modal(`<h3>${PAY.month} ${confAt ? '급여 다시 확정' : '급여 확정'}</h3>${confAt ? '이미 확정된 달입니다. <b>다시 확정하면 지금 설정·기록 기준으로 금액이 새로 계산</b>되어 확정본이 바뀝니다.' : '지금 계산된 금액으로 명세서를 확정합니다.'} 알바는 자기 화면의 <b>확정급여</b>에서 본인 것만 볼 수 있습니다.
       ${confAt && chg.length ? `<div class="warnlist" style="background:#fff3cd;margin-top:6px">바뀌는 금액<br>${chg.map(s => `${esc(s.name)} ${won(shownTot(s))} → ${won(shownLive(s))}`).join('<br>')}</div>` : ''}
       ${unres ? `<div class="warnlist" style="background:#fde3e3">⚠ 퇴근누락/근무중 기록 ${unres}건이 빠져 있습니다. 먼저 정리하는 것이 좋습니다.</div>` : ''}
+      ${uncN ? `<div class="warnlist" style="background:#fff8e1">⚠ 미확인 근무 ${uncN}건이 급여에서 빠져 있습니다. 확인/수정에서 먼저 확인하는 것이 좋습니다.</div>` : ''}
       <div class="muted" style="margin-top:6px">나중에 기록을 고치면 '다시 확정'을 눌러야 알바 화면에 반영됩니다.</div>`, '확정');
     if (!ok) return;
     const r = await run(() => api('/admin/pay/confirm', { month: PAY.month }));
@@ -3101,11 +3144,13 @@ const kindOf = x => x.kind || (x.ot ? 'ot' : 'base');
 const baseOf = s => s.basePay != null ? s.basePay : s.pay;          // 기본급 (추가근무수당 제외)
 const totOf = s => s.payTotal != null ? s.payTotal : s.pay;          // 월 급여 = 기본급 + 주휴수당 (예전 확정본은 기본급만)
 const juhuTxt = s => (s.juhuWeeks || []).map(w => `${mdw(w.week)}~${mdw(w.week + 6 * DAY).replace(/\(.\)/, '')} 주 · 실근무 ${fmtH(w.minutes)}${/계약일/.test(w.reason || '') ? '' : w.basis === 'contract' ? ` · 계약 ${fmtH(w.base)}` : w.contract != null ? ` · 계약 ${fmtH(w.contract)} (실근무가 적어 실근무 기준)` : ' · 계약시간 없음(실근무 기준)'} → ${w.ok ? won(w.amount) : '없음 (' + w.reason + ')'}`);
-function workListHTML(s, check = true) {
-  return `<h3>근무 내역 (${s.shifts.length}회)</h3><table class="wl"><colgroup><col style="width:15%"><col style="width:24%"><col style="width:14%"><col style="width:32%"><col style="width:15%"></colgroup><tr><th>날짜</th><th>출퇴근</th><th>휴게</th><th>구분</th><th>기타</th></tr>
-    ${s.shifts.map(x => { const kd = kindOf(x), rest = tagArr(x).filter(t => t !== KN[kd] && t !== '식사').map(t => t.startsWith('기타') ? (t.slice(3) || '기타') : t).join(', ');
-      return `<tr><td>${mdw(x.start)}</td><td style="white-space:nowrap">${hhmm(x.start)} ~ ${hhmm(x.end)}</td><td>${x.brk ? x.brk + '분' : '-'}</td><td class="kdc${kd !== 'base' ? ' x' : ''}"><span>${KN[kd]}</span><span>${fmtH(x.paid)}</span></td><td style="font-size:11.5px">${rest ? esc(rest) : '-'}</td></tr>`; }).join('') || '<tr><td colspan="5">근무 기록이 없습니다</td></tr>'}
-    ${s.shifts.length ? (() => { const sum = kd => s.shifts.filter(x => kindOf(x) === kd).reduce((a, x) => a + x.paid, 0);
+function workListHTML(s, check = true, withUnc = false) {   // withUnc: 관리자 급여 탭 — 미확인 근무도 함께 보이고 기타란에 '미확인' (급여에는 안 들어감)
+  const unc = withUnc ? (s.unconfShifts || []) : [];
+  const rows = s.shifts.concat(unc).sort((a, b) => a.start - b.start);
+  return `<h3>근무 내역 (${s.shifts.length}회${unc.length ? ` · 미확인 ${unc.length}회` : ''})</h3><table class="wl"><colgroup><col style="width:15%"><col style="width:24%"><col style="width:14%"><col style="width:32%"><col style="width:15%"></colgroup><tr><th>날짜</th><th>출퇴근</th><th>휴게</th><th>구분</th><th>기타</th></tr>
+    ${rows.map(x => { const kd = kindOf(x), rest = tagArr(x).filter(t => t !== KN[kd] && t !== '식사').map(t => t.startsWith('기타') ? (t.slice(3) || '기타') : t).join(', ');
+      return `<tr${x.unconf ? ' class="unc"' : ''}><td>${mdw(x.start)}</td><td style="white-space:nowrap">${hhmm(x.start)} ~ ${hhmm(x.end)}</td><td>${x.brk ? x.brk + '분' : '-'}</td><td class="kdc${kd !== 'base' ? ' x' : ''}"><span>${KN[kd]}</span><span>${fmtH(x.paid)}</span></td><td style="font-size:11.5px"${x.unconf ? ' class="uncl"' : ''}>${x.unconf ? '미확인' + (rest ? ' · ' + esc(rest) : '') : rest ? esc(rest) : '-'}</td></tr>`; }).join('') || '<tr><td colspan="5">근무 기록이 없습니다</td></tr>'}
+    ${rows.length ? (() => { const sum = kd => s.shifts.filter(x => kindOf(x) === kd).reduce((a, x) => a + x.paid, 0);
       const ok = payItems(s).every((it, i) => sum(['base', 'edu', 'evt', 'ot'][i]) === it.min);
       return `<tr class="tot"><th colspan="2">합계 (휴게 제외)</th><td colspan="3" style="text-align:left;white-space:nowrap;font-size:12.5px"><b>${['base', 'edu', 'evt', 'ot'].filter(k => sum(k)).map(k => `${KN[k]} ${hmTxt(sum(k))}`).join(',&nbsp; ')}</b></td></tr></table>
       ${check ? '' : '<!--'}<p style="font-size:12px;margin-top:6px;color:${ok ? '#2e7d32' : '#d32f2f'}">${ok ? '✓ 근무 내역의 구분별 합계가 지급 내역의 시간과 같습니다.' : '⚠ 지급 내역의 시간과 근무 내역 합계가 다릅니다. 관리자에게 문의하세요.'}</p>${check ? '' : '-->'}`; })() : '</table>'}`;
