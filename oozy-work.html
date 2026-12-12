@@ -1616,7 +1616,8 @@ const inkC = c => lum(c) > .45 ? '#8a6d00' : c;                           // 흰
 const hhmm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const ymd = d => { d = new Date(d); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const mdw = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; };
-const fmtH = m => `${Math.floor(m / 60)}시간${m % 60 ? ' ' + Math.round(m % 60) + '분' : ''}`;
+// 앱 전체 근무시간 표시 형식 통일: 4h30m (휴게가 있으면 뒤에 (휴.30))
+const fmtH = m => { m = Math.round(m || 0); return `${Math.floor(m / 60)}h${pad(m % 60)}m`; };
 const won = n => n.toLocaleString('ko-KR') + '원';
 const toMs = (date, time) => new Date(`${date}T${time}`).getTime();
 function monday(d) { d = new Date(d); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }
@@ -1808,7 +1809,7 @@ const gridBrk = (it, m) => {
   return m >= 480 ? 60 : m >= 240 ? 30 : 0; };
 const durTag = (it, k, hgt) => { const m = Math.round((it.end - it.start) / MIN); if (m < 60) return '';
   const b = gridBrk(it, m), pm = m - b;
-  const t = `${Math.floor(pm / 60)}h${pm % 60 ? '<br>' + pad(pm % 60) + 'm' : ''}${b ? `<br><small class="db">(휴. ${b}분)</small>` : ''}`;   // 4h / 30m / (휴. 30분)
+  const t = `${Math.floor(pm / 60)}h${pm % 60 ? '<br>' + pad(pm % 60) + 'm' : ''}${b ? `<br><small class="db">(휴.${b})</small>` : ''}`;   // 4h / 30m / (휴.30)
   if (hgt && ((pm % 60 ? 2 : 1) * 16 + (b ? 12 : 0)) + 40 > hgt) return '';   // 칸이 짧아 이름 글씨와 겹치면 생략
   return `<span class="dur ${k}">${t}</span>`; };
 // ===== 날짜를 누르면 그날 시간대별 순매출 그래프 (관리자 전용) =====
@@ -1971,7 +1972,7 @@ function showPunch(pid, admin) {
     <table style="width:100%;border-collapse:collapse;font-size:15px">
       ${row('예정', plans.length ? plans.map(s => `${hhmm(s.start)} ~ ${hhmm(s.end)}`).join('<br>') : '<span class="muted">예정 없음</span>')}
       ${row('실제', `<b>${hhmm(p.start)} ~ ${p.status === 'open' ? '' : p.status === 'missing' ? '?' : hhmm(p.end)}</b> ${state}`)}
-      ${row('근무시간', mins != null ? `<b>${fmtH(mins)}</b>${p.status === 'open' ? ' <span class="muted">(지금까지)</span>' : ''}` : '<span class="muted">퇴근 기록 없음</span>')}
+      ${row('근무시간', mins != null ? (b => `<b>${fmtH(mins - b)}</b>${brkTxt(b)}`)(p.status === 'open' ? 0 : gridBrk(Object.assign({ kind: 'real' }, p), mins)) + (p.status === 'open' ? ' <span class="muted">(지금까지)</span>' : '') : '<span class="muted">퇴근 기록 없음</span>')}
     </table>
     ${admin ? `<div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap">
       <button class="sm" id="ppEdit">기록 수정</button>${plans.length ? '<button class="sm" id="ppPlan">스케줄 수정</button>' : ''}</div>` : ''}`;
@@ -2091,7 +2092,7 @@ function drawMyDay() {
   $('#myDay').innerHTML = `<div class="${editable && list.length ? 'todaybox' : ''}"><b style="font-size:16px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>${isToday ? ' <span class="stamp wip" style="font-size:11px">오늘</span>' : editable ? ` <span class="stamp wip" style="font-size:11px">${MYDAY.slice(0, 7) === today.slice(0, 7) ? recUntil(MYDAY) : '오전 ' + REC_UNTIL_H + '시까지'} 수정 가능</span>` : ''}
     ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th>${editable ? '<th></th>' : ''}<th>기록</th></tr>
       ${list.map(x => `<tr><td><span class="rng">${hhmm(x.start)}~${hhmm(x.end)}</span>${endBadge(x) ? `<div>${endBadge(x)}</div>` : ''}${x.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}${x.unconf ? '<div><span class="stamp wip" style="font-size:10.5px">관리자 확인 전</span></div>' : ''}</td>
-        <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b>${x.brk ? `<div class="muted" style="font-size:11.5px">(휴. ${x.brk}분)</div>` : ''}</td>
+        <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b><span class="muted" style="font-size:11.5px">${brkTxt(x.brk)}</span></td>
         <td><b class="cum">${fmtHM(cum)}</b></td>
         ${editable ? (x.unconf ? `<td class="cact"><button class="sm" data-medit="${x.id}">수정</button> <button class="sm" data-mdel="${x.id}">삭제</button></td>` : '<td class="cact"><span class="muted" style="font-size:11.5px">관리자 확인됨<br>수정 불가</span></td>') : ''}
         <td class="mnote">${x.memo ? esc(x.memo).replace(/\n/g, '<br>') : '<span class="muted">-</span>'}</td></tr>`).join('')}</table></div>`
@@ -2115,7 +2116,7 @@ function drawMyDay() {
 function drawMyMonth() {                           // 이달의 근무 전체 (날짜별) — 보기만
   let cum = 0, days = new Set();
   const rows = MYSHIFTS.map(x => { cum += x.paid; days.add(ymd(x.start)); return `<tr><td><a href="#" data-mgo="${ymd(x.start)}" style="color:var(--ink)">${mdw(x.start)}</a></td><td><span class="rng">${hhmm(x.start)}~${hhmm(x.end)}</span>${x.unconf ? '<div><span class="stamp wip" style="font-size:10.5px">확인 전</span></div>' : ''}</td>
-    <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b></td><td><b class="cum">${fmtHM(cum)}</b></td>
+    <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b><span class="muted" style="font-size:11.5px">${brkTxt(x.brk)}</span></td><td><b class="cum">${fmtHM(cum)}</b></td>
     <td class="mnote">${x.memo ? esc(x.memo).replace(/\n/g, '<br>') : ''}</td></tr>`; }).join('');
   $('#myMonthList').innerHTML = `<div style="margin-top:14px;border-top:2px solid var(--line);padding-top:10px">
     <b style="font-size:16px">이달의 근무 · ${+MYMONTH.slice(5)}월</b> <span class="muted">${days.size}일 · 합계 ${fmtHM(cum)}</span>
@@ -2151,8 +2152,8 @@ async function loadMyPay(month) {
   $('#myPayBody').innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px"><button class="sm" id="mpPrev" style="flex:0 0 auto">◀</button>
       <b style="text-align:center">${y}년 ${m}월 <span class="stamp ${s.confirmedAt ? 'ok' : 'wip'}" style="font-size:11px">${s.confirmedAt ? '확정' : month === cur ? '현재까지' : '확정 전 계산'}</span></b>
       <button class="sm" id="mpNext" style="flex:0 0 auto" ${month >= cur ? 'disabled' : ''}>▶</button></div>
-    <table class="pay"><tr><th>근무일</th><th>총 시간</th><th>유급 시간</th><th>급여</th></tr>
-    <tr><td>${s.days}일</td><td>${fmtH(s.total)}</td><td>${fmtH(s.paid)}</td><td><b>${won(s.pay)}</b></td></tr></table>
+    <table class="pay"><tr><th>근무일</th><th>근무시간</th><th>급여</th></tr>
+    <tr><td>${s.days}일</td><td>${fmtH(s.paid)}${brkTxt(s.brk)}</td><td><b>${won(s.pay)}</b></td></tr></table>
     ${s.unresolved ? `<div class="warnlist" style="background:#fde3e3">퇴근누락 기록 ${s.unresolved}건은 빠져 있습니다. 수정 요청을 보내주세요.</div>` : ''}
     <div class="row" style="margin-top:8px"><button class="sm" id="mpView">자세히 보기</button></div>
     <div class="muted" style="margin-top:6px;font-size:12px">${s.confirmedAt ? '사장님이 확정한 금액입니다.' : '이 금액은 지금까지의 기록으로 계산한 것입니다. 실제 지급액은 사장님이 확정한 <b>확정급여</b>를 확인하세요.'}</div>`;
@@ -2448,6 +2449,7 @@ async function drawWeekPay() {
     const a = sget(mMon, id), b = sget(mSun, id), base = a || b, st = STAFF.find(x => x.id === id) || base;
     const shifts = [].concat(a ? a.shifts : [], b && mSun !== mMon ? b.shifts : []).filter(x => x.start >= w && x.start < addDays(w, 7));
     const mins = days.map(d => shifts.filter(x => ymd(x.start) === ymd(d)).reduce((t, x) => t + x.paid, 0));
+    const brks = days.map(d => shifts.filter(x => ymd(x.start) === ymd(d)).reduce((t, x) => t + (x.brk || 0), 0));   // 그날 휴게(분) — 칸에 (휴.30)
     const tot = mins.reduce((t, x) => t + x, 0);
     const wageOf = { base: base.wage, ot: base.otWage, edu: base.eduWage, evt: base.evtWage };
     const wk = ['base', 'ot', 'edu', 'evt'].reduce((t, k) => t + Math.floor(shifts.filter(x => x.kind === k).reduce((q, x) => q + x.paid, 0) * wageOf[k] / 60), 0);
@@ -2457,15 +2459,15 @@ async function drawWeekPay() {
     if (!tot && !cum && !(st && st.active)) return;
     mins.forEach((m, i) => T.d[i] += m); T.tot += tot; T.wk += wk; T.ju += ju; T.cum += cum; T.cj += cj;
     rows += `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${esc(base.color || '#999')}"></i> ${esc(base.name)}</td>
-      ${mins.map((m, i) => `<td>${m ? +(m / 60).toFixed(1) : days[i] > now ? '' : '<span class="muted">-</span>'}</td>`).join('')}
-      <td style="text-align:center"><b>${tot ? +(tot / 60).toFixed(1) : '-'}</b></td><td style="text-align:center">${wk ? won(wk) : '-'}</td>
+      ${mins.map((m, i) => `<td>${m ? fmtH(m) + (brks[i] ? `<br><small class="muted">${brkTxt(brks[i]).trim()}</small>` : '') : days[i] > now ? '' : '<span class="muted">-</span>'}</td>`).join('')}
+      <td style="text-align:center"><b>${tot ? fmtH(tot) : '-'}</b></td><td style="text-align:center">${wk ? won(wk) : '-'}</td>
       <td style="text-align:center" ${jw && !jw.ok && jw.reason ? `title="${esc(jw.reason)}"` : ''}>${ju ? won(ju) : '<span class="muted">-</span>'}</td>
       <td style="text-align:center">${won(cum)}${cj ? ` <span class="muted">(${won(cj)})</span>` : ''}</td></tr>`;
   });
   $('#wkPayHint').textContent = `${mdw(w)} ~ ${mdw(addDays(w, 6))} · 오늘까지`;
   box.innerHTML = `<table class="sum"><tr><th>이름</th>${TDAYS.map(d => `<th>${d}</th>`).join('')}<th style="text-align:center">합계</th><th style="text-align:center">주급</th><th style="text-align:center">주휴</th><th style="text-align:center">${+mMon.slice(5)}월 누적급여</th></tr>
     ${rows || '<tr><td colspan="12" class="muted" style="text-align:left">이 주에는 기록이 없습니다.</td></tr>'}
-    <tr><td><b>합계</b></td>${T.d.map(m => `<td><b>${m ? +(m / 60).toFixed(1) : '-'}</b></td>`).join('')}<td style="text-align:center"><b>${T.tot ? +(T.tot / 60).toFixed(1) : '-'}</b></td>
+    <tr><td><b>합계</b></td>${T.d.map(m => `<td><b>${m ? fmtH(m) : '-'}</b></td>`).join('')}<td style="text-align:center"><b>${T.tot ? fmtH(T.tot) : '-'}</b></td>
       <td style="text-align:center"><b>${won(T.wk)}</b></td><td style="text-align:center"><b>${won(T.ju)}</b></td><td style="text-align:center"><b>${won(T.cum)}</b>${T.cj ? ` <span class="muted">(${won(T.cj)})</span>` : ''}</td></tr></table>`;
 }
 let EDIT_SID = null, ADD_MODE = false;
@@ -2683,29 +2685,29 @@ function drawSummary() {
     // 주휴수당(주): 직원의 이번 달 주 계약시간(없으면 표의 유급시간)이 15시간 이상이면 발생, 금액 = 기준시간(최대 40시간)/40 × 8시간 × 시급 (급여 탭과 같은 식). 월 예상에는 그 달 일요일 수만큼 더하고, 괄호에 그 주휴수당 합계를 표시
     const ct = contractNow(s, y + '-' + String(mo + 1).padStart(2, '0')), jc = !!(ct && ct.min > 0), jb = jc ? ct.min : paid;
     const ju = jb >= 900 ? Math.floor(Math.min(jb, 40 * 60) / (40 * 60) * 8 * s.wage) : 0, juMon = ju * dayCount[6], monAll = mon + juMon;
-    totPay += wk; totJu += ju; totJuMon += juMon; totMon += monAll; if (tot >= 15 || jb >= 900) over.push({ name: esc(s.name), tot, paid, jb, jc });
+    totPay += wk; totJu += ju; totJuMon += juMon; totMon += monAll; if (paid >= 900 || jb >= 900) over.push({ name: esc(s.name), tot, paid, jb, jc });
     const bd = days.map((r, d) => r.some(([x, z]) => z - x >= 4) ? TDAYS[d] : '').filter(Boolean);
     if (bd.length) brk.push(`${esc(s.name)}(${bd.join('·')})${ub ? '' : ' <span style="color:var(--sub);font-weight:400">휴게 없음·전부 유급</span>'}`);
     rows += `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${s.color}"></i> ${esc(s.name)}</td>
-      ${hrs.map(h => `<td>${h || '<span class="muted">-</span>'}</td>`).join('')}
-      <td style="text-align:center"><span class="hcirc ${tot >= 15 ? 'over' : ''}">${tot}</span></td><td>${fmtH(paid)}</td>
-      <td style="text-align:center">${won(wk)}</td><td style="text-align:center">${ju ? won(ju) + `<br><small class="muted">${jc ? '계약' : '유급'} ${+(jb / 60).toFixed(1)}시간</small>` : '<span class="muted">-</span>'}</td><td style="text-align:center">${won(monAll)}${juMon ? ` <span class="muted">(${won(juMon)})</span>` : ''}</td></tr>`;
+      ${paidDay.map((m, d) => `<td>${m ? fmtH(m) + (hrs[d] * 60 - m ? `<br><small class="muted">${brkTxt(hrs[d] * 60 - m).trim()}</small>` : '') : '<span class="muted">-</span>'}</td>`).join('')}
+      <td style="text-align:center"><span class="hcirc ${paid >= 900 ? 'over' : ''}">${fmtH(paid)}</span></td>
+      <td style="text-align:center">${won(wk)}</td><td style="text-align:center">${ju ? won(ju) + `<br><small class="muted">${jc ? '계약' : '유급'} ${fmtH(jb)}</small>` : '<span class="muted">-</span>'}</td><td style="text-align:center">${won(monAll)}${juMon ? ` <span class="muted">(${won(juMon)})</span>` : ''}</td></tr>`;
   }
   // 요일별 빈 시간 (아무도 없는 영업시간)
   const gaps = TDAYS.map((_, d) => { const [o, c] = openOf(d); let n = 0; for (let q = o * 2; q < c * 2; q++) if (!slotAny(d, q)) n += 0.5; return n; });
   const ownerH = TDAYS.map((_, d) => Object.keys(TPL).filter(k => k.startsWith(d + '-') && TPL[k].includes('O')).reduce((a, k) => a + (/\.(5|b)$/.test(k) ? 0.5 : 1), 0));
-  $('#tsum').innerHTML = `<table class="sum"><tr><th>이름</th>${TDAYS.map(d => `<th>${d}</th>`).join('')}<th style="text-align:center">합계</th><th>유급</th><th style="text-align:center">주급</th><th style="text-align:center">주휴</th><th style="text-align:center">${mo + 1}월 예상</th></tr>
-    <tr><td>Owner</td>${ownerH.map(h => `<td>${h || '-'}</td>`).join('')}<td style="text-align:center">${ownerH.reduce((a, b) => a + b, 0)}</td><td colspan="4"></td></tr>
-    ${rows || `<tr><td colspan="13" class="muted" style="text-align:left">아직 칠한 칸이 없습니다.</td></tr>`}
-    <tr><td><b>빈 시간</b></td>${gaps.map(n => `<td>${n ? `<b style="color:var(--bad)">${n}</b>` : '<span style="color:var(--ok)">0</span>'}</td>`).join('')}<td style="text-align:center">${gaps.reduce((a, b) => a + b, 0)}</td><td colspan="4"></td></tr>
-    <tr><td><b>알바비 합계</b></td><td colspan="9"></td><td style="text-align:center"><b>${won(totPay)}</b></td><td style="text-align:center"><b>${won(totJu)}</b></td><td style="text-align:center"><b>${won(totMon)}</b>${totJuMon ? ` <span class="muted">(${won(totJuMon)})</span>` : ''}</td></tr></table>`;
+  $('#tsum').innerHTML = `<table class="sum"><tr><th>이름</th>${TDAYS.map(d => `<th>${d}</th>`).join('')}<th style="text-align:center">합계</th><th style="text-align:center">주급</th><th style="text-align:center">주휴</th><th style="text-align:center">${mo + 1}월 예상</th></tr>
+    <tr><td>Owner</td>${ownerH.map(h => `<td>${h ? fmtH(h * 60) : '-'}</td>`).join('')}<td style="text-align:center">${fmtH(ownerH.reduce((a, b) => a + b, 0) * 60)}</td><td colspan="3"></td></tr>
+    ${rows || `<tr><td colspan="12" class="muted" style="text-align:left">아직 칠한 칸이 없습니다.</td></tr>`}
+    <tr><td><b>빈 시간</b></td>${gaps.map(n => `<td>${n ? `<b style="color:var(--bad)">${fmtH(n * 60)}</b>` : '<span style="color:var(--ok)">0h00m</span>'}</td>`).join('')}<td style="text-align:center">${fmtH(gaps.reduce((a, b) => a + b, 0) * 60)}</td><td colspan="3"></td></tr>
+    <tr><td><b>알바비 합계</b></td><td colspan="8"></td><td style="text-align:center"><b>${won(totPay)}</b></td><td style="text-align:center"><b>${won(totJu)}</b></td><td style="text-align:center"><b>${won(totMon)}</b>${totJuMon ? ` <span class="muted">(${won(totJuMon)})</span>` : ''}</td></tr></table>`;
   const juhu = over.filter(o => o.jb >= 900), near = over.filter(o => o.jb < 900);
   const line = (label, body, color) => `<div style="margin-top:3px"><b>${label}:</b> <b style="color:${color}">${body}</b></div>`;
   $('#tnote').innerHTML =
       line('주휴수당', juhu.length ? juhu.map(o => `${o.name}(${o.jc ? '계약' : '유급'} ${fmtH(o.jb)})`).join(', ') : '해당자 없음', juhu.length ? 'var(--bad)' : '#2f6fd6')
-    + (near.length ? `<div class="muted" style="margin-left:4px">└ ${near.map(o => `${o.name}: 합계 ${o.tot}시간이지만 ${o.jc ? '계약' : '유급'} ${fmtH(o.jb)}`).join(', ')} → 15시간 미만이라 해당 없음</div>` : '')
+    + (near.length ? `<div class="muted" style="margin-left:4px">└ ${near.map(o => `${o.name}: 유급 ${fmtH(o.paid)} · ${o.jc ? '계약' : '유급'} ${fmtH(o.jb)}`).join(', ')} → 15h00m 미만이라 해당 없음</div>` : '')
     + line('휴게시간', brk.length ? brk.join(', ') : '해당자 없음', brk.length ? '#b26a00' : '#2f6fd6')
-    + '<div style="margin-top:6px">합계 숫자: <span class="hcirc sm">파랑</span> 15시간 미만 · <span class="hcirc sm over">빨강</span> 15시간 이상.<br>'
+    + '<div style="margin-top:6px">합계(휴게 제외 유급시간): <span class="hcirc sm">파랑</span> 15h00m 미만 · <span class="hcirc sm over">빨강</span> 15h00m 이상. 요일 칸 아래 (휴.30)은 휴게시간(분).<br>'
     + '휴게시간: 4시간 이상 일하면 30분, 8시간 이상 일하면 1시간을 근무 중에 줘야 합니다 (출근~퇴근 8시간 이상이면 1시간 차감, 추가근무 기록은 휴게 없음). 주휴수당은 직원의 <b>주 계약시간</b>이 15시간 이상일 때 발생하며 금액도 계약시간 기준입니다 (계약시간이 없는 직원은 표의 유급 시간 기준).</div>';
 }
 // 연습으로 만들어 서버에 저장해 둔 계획들 중에서 주간근무표만 골라 실제 근무표 편집판으로 불러옴 (저장을 눌러야 실제에 반영)
@@ -2799,8 +2801,8 @@ function drawCal(y, m) {
   document.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { PDAY = b.dataset.cd; drawCal(y, m); drawDay(); });
 }
 const fmtHM = m => `<span class="hn">${Math.floor(m / 60)}</span>h<span class="hn">${pad(Math.round(m % 60))}</span>m`;   // 7h30m (숫자만 황색) · 급여에 지급되는 시간(휴게 제외)
-const fmtP = m => `${Math.floor(m / 60)}h${pad(Math.round(m % 60))}m`;               // 4h30m (글자만)
-const brkTxt = b => b ? ` (휴. ${b}분)` : '';   // 표시 예: 4h30m (휴. 30분)
+const fmtP = m => fmtH(m);                                                            // 4h30m (글자만)
+const brkTxt = b => b ? ` (휴.${b})` : '';   // 표시 예: 4h30m (휴.30)
 function paidMin(p) { if (p.status !== 'done' || !p.end) return 0; const min = Math.round((p.end - p.start) / MIN); return min - brkOf(p, min); }
 function drawDay() {
   const list = PROWS.filter(p => ymd(p.start) === PDAY).sort((a, b) => a.start - b.start);
@@ -2811,7 +2813,7 @@ function drawDay() {
     if (p.status === 'missing') work = '<span class="badge bad">퇴근누락</span>';
     else if (p.status === 'open') work = '<span class="badge ok">근무중</span>';
     else { const min = Math.round((p.end - p.start) / MIN), b = brkOf(p, min); sum += min - b;
-      work = `<b class="wk">${fmtHM(min - b)}</b>${b ? `<div class="muted" style="font-size:11.5px">(휴. ${b}분${p.brk_min == null ? '·자동' : ''})</div>` : ''}`; }
+      work = `<b class="wk">${fmtHM(min - b)}</b>${b ? `<span class="muted" style="font-size:11.5px">${brkTxt(b)}</span>` : ''}`; }
     const upto = x => x.staff_id === p.staff_id && x.confirmed !== 0 && (ymd(x.start) < PDAY || (ymd(x.start) === PDAY && x.start <= p.start));   // 확인한 기록만 (미확인은 급여에 안 들어감)
     const unc = p.status === 'done' && p.confirmed === 0, canChk = p.status === 'done';   // 이달 1일~이 기록까지 (같은 날 여러 번이면 차례로 쌓임)
     const cum = PROWS.filter(upto).reduce((a, x) => a + paidMin(x), 0);
@@ -2960,7 +2962,7 @@ async function bulkPunch() {
   const tr = r => { const d = r.day ? new Date(r.day + 'T00:00') : null, min = r.err && !r.start ? 0 : Math.round((r.end - r.start) / MIN);
     const st = r.err ? `<span style="color:var(--bad)">✕ ${esc(r.err)}</span>` : r.skip ? `<span class="muted">${r.skip} (건너뜀)</span>` : '<span style="color:var(--ok)">저장</span>';
     const kind = [r.ot ? '추가' : '', r.tag || '', r.brk != null ? '휴게' + r.brk : ''].filter(Boolean).join(' · ');
-    return d ? `<tr><td>${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})</td><td>${esc(r.name)}</td><td>${r.a}~${r.b}${min > 0 ? `<div class="muted" style="font-size:11px">${fmtH(min)}</div>` : ''}</td><td>${kind || '-'}</td><td>${st}</td></tr>`
+    return d ? `<tr><td>${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})</td><td>${esc(r.name)}</td><td>${r.a}~${r.b}${min > 0 ? (b => `<div class="muted" style="font-size:11px">${fmtH(min - b)}${brkTxt(b)}</div>`)(brkOf({ brk_min: r.brk, staff_id: r.sid, ot: r.ot, start: r.start }, min)) : ''}</td><td>${kind || '-'}</td><td>${st}</td></tr>`
       : `<tr><td colspan="4">${esc(r.raw)}</td><td>${st}</td></tr>`; };
   const go = await modal(`<h3>미리보기 — 저장 ${todo.length}건${bad.length ? ` · <span style="color:var(--bad)">확인 필요 ${bad.length}건</span>` : ''}</h3>
     <div class="dayscroll" style="max-height:55vh;overflow:auto"><table class="dayt"><tr><th>날짜</th><th>이름</th><th>근무구간</th><th>구분</th><th>처리</th></tr>${rows.map(tr).join('')}</table></div>
@@ -3171,8 +3173,8 @@ const juhuWhy = s => {                              // 15시간 넘게 일했는
 let BASEW = 10320;   // 새 직원 기본 시급 (급여 탭 기본근무 시급)
 const XK = [{ k: 'ot', n: '추가', t: '추가근무', p: 'otPaid', w: 'otWage', y: 'otPay' }, { k: 'edu', n: '교육', t: '교육', p: 'eduPaid', w: 'eduWage', y: 'eduPay' }, { k: 'evt', n: '행사', t: '행사', p: 'evtPaid', w: 'evtWage', y: 'evtPay' }];   // 기본 시급과 따로 계산하는 근무
 const KN = { base: '기본', edu: '교육', evt: '행사', ot: '추가' };
-const hrsTxt = m => (m / 60).toFixed(2).replace(/\.?0+$/, '') + '시간';   // 2.5시간
-const hmTxt = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? h + '시간' + (r ? ' ' + r + '분' : '') : r + '분'; };   // 4시간 25분 (근무내역 합계용)
+const hrsTxt = m => fmtH(m);   // 2h30m (형식 통일)
+const hmTxt = m => fmtH(m);   // 4h25m (형식 통일)
 // 급여 항목 (순서: 기본급 · 교육 · 행사 · 추가 · 주휴)
 const payItems = s => [
   { n: '기본급', min: s.basePaid != null ? s.basePaid : s.paid, w: s.wage, amt: baseOf(s) },
@@ -3635,7 +3637,7 @@ async function staffSales() {
       const s = STAFF.find(x => x.id === id), o = acc[id], nm = s ? s.name : (names[id] || '?');
       const hh = m => +(m / 60).toFixed(1);                           // 7 또는 7.5 (시간)
       const wt = o ? Object.entries(o.with).filter(([, m]) => hh(m) > 0).sort((a, b) => b[1] - a[1])
-        .map(([oid, m]) => { const t = STAFF.find(x => x.id === +oid); return esc(t ? t.name : (names[oid] || '?')) + hh(m); }).join(', ') : '';
+        .map(([oid, m]) => { const t = STAFF.find(x => x.id === +oid); return esc(t ? t.name : (names[oid] || '?')) + ' ' + fmtH(m); }).join(', ') : '';
       return `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${s ? s.color : '#999'}"></i> ${esc(nm)}${wt ? `(${wt})` : ''}</td>
         <td>${o ? fmtH(Math.round(o.min)) : '<span class="muted">-</span>'}</td>
         <td>${o ? won(Math.round(o.gross)) + '원' : '<span class="muted">-</span>'}</td>
@@ -3752,7 +3754,7 @@ async function tabStaff() {
       <label>주 계약시간 (소정근로시간)</label>
       <div class="kline"><span>주</span><input id="fK" type="number" inputmode="decimal" step="0.5" min="0" max="52" placeholder="예: 14" value="${curC ? curC.min / 60 : ''}"><span>시간,</span><input id="fKm" type="month" value="${curM}"><span>부터</span></div>
       <div class="muted" style="font-size:12px;margin:2px 0 4px">주휴수당은 이 시간으로 판단합니다 (15시간 이상이면 대상, 금액도 이 시간 기준). 비워 두면 실제 근무시간으로 계산합니다.
-        ${s && (s.contracts || []).length ? `<br>지금까지: ${s.contracts.map(c => `${+c.month.slice(5)}월~ 주 ${c.min / 60}시간`).join(' → ')}` : ''}</div>
+        ${s && (s.contracts || []).length ? `<br>지금까지: ${s.contracts.map(c => `${+c.month.slice(5)}월~ 주 ${fmtH(c.min)}`).join(' → ')}` : ''}</div>
       <label>색상</label><div class="pal">${PALETTE.map(([n, c]) => `<button type="button" class="pc ${c === col ? 'on' : ''}" data-pc="${c}" style="background:${c};color:${onC(c)}">${n}</button>`).join('')}</div>
       <input id="fC" type="color" value="${col}" style="height:40px;margin-top:6px">
       <label><input id="fB" type="checkbox" style="width:auto" ${!s || s.use_break !== 0 ? 'checked' : ''}> 휴게시간 사용</label>
