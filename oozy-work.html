@@ -3333,8 +3333,8 @@ function slipHTML(s, month, label) {
   return `<div class="slip"><h2>( ${+month.slice(5, 7)} 월 ) 임금 명세서</h2>
     ${label ? `<div style="text-align:center;margin:-8px 0 12px">${label}</div>` : ''}
     <div class="meta"><span>직원명: <b>${esc(s.name)}</b> 님</span><span style="margin-left:auto;color:#666;font-size:12.5px">${month.slice(0, 4)}년 ${+month.slice(5, 7)}월분</span></div>
-    <table class="t6"><tr><th>근로일수</th><th>계약시간</th>${slipIsNew(month) ? '<th>근로시간</th><th>휴게시간</th>' : '<th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th>'}<th>시급</th></tr>
-    <tr><td>${s.days}일</td><td style="white-space:nowrap">${(m => m == null ? '-' : '주 ' + fmtH(m))(ctrMin(s, month))}</td>${slipIsNew(month) ? `<td>${fmtH(s.paid)}</td><td>${fmtH(s.brk)}</td>` : `<td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td>`}<td>${won(s.wage)}</td></tr></table>
+    <table class="t6"><tr><th>근로일수</th><th>계약시간</th>${slipIsNew(month) ? '<th>근로시간</th>' : '<th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th>'}<th>시급</th></tr>
+    <tr><td>${s.days}일</td><td style="white-space:nowrap">${(m => m == null ? '-' : '주 ' + fmtH(m))(ctrMin(s, month))}</td>${slipIsNew(month) ? `<td>${fmtH(s.paid)}</td>` : `<td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td>`}<td>${won(s.wage)}</td></tr></table>
     ${slipIsNew(month) ? slipDetailHTML(s) : `<h3>지급 내역</h3><table><tr><th>항목</th><th>급여계산</th><th>금액</th></tr>
     ${payItems(s).map(x => `<tr><td>${x.n}</td><td>${x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-'}</td><td>${won(x.amt)}</td></tr>`).join('')}
     <tr><td>주휴수당</td><td style="font-size:12px;text-align:left">${(s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${hmTxt(Math.min(w.base != null ? w.base : w.minutes, 2400))} ÷ 40시간 × 8시간 × ${won(s.wage)}`).join('<br>') || '-'}</td><td>${won(s.juhu || 0)}</td></tr>
@@ -3352,7 +3352,7 @@ const saveContact = (id, c) => { try { const all = loadContacts(); all[id] = c; 
 function slipText(s, month, full) {
   const mo = +month.slice(5, 7), url = location.href.split('#')[0].split('?')[0], head = `[우지커피] ${mo}월 급여명세서 - ${s.name}님`;
   if (!full) return `${head}\n급여명세서가 ${s.confirmedAt ? '확정되었습니다' : '준비되었습니다'}.\n아래 링크에서 본인 PIN으로 로그인 → 맨 아래 '확정급여'를 눌러 확인해 주세요.\n(본인 명세서만 보입니다)\n${url}`;
-  const L = [head, '', slipIsNew(month) ? `근로일수 ${s.days}일 · 근로시간 ${fmtH(s.paid)} · 휴게시간 ${fmtH(s.brk)} · 시급 ${won(s.wage)}` : `근로일수 ${s.days}일 · 총 근로 ${fmtH(s.total)} · 휴게 ${fmtH(s.brk)} · 유급 ${fmtH(s.paid)} · 시급 ${won(s.wage)}원`];
+  const L = [head, '', slipIsNew(month) ? `근로일수 ${s.days}일 · 근로시간 ${fmtH(s.paid)} · 시급 ${won(s.wage)}` : `근로일수 ${s.days}일 · 총 근로 ${fmtH(s.total)} · 휴게 ${fmtH(s.brk)} · 유급 ${fmtH(s.paid)} · 시급 ${won(s.wage)}원`];
   const m = ctrMin(s, month); if (m != null) L.push(`계약시간 주 ${fmtH(m)}`);
   L.push('');
   if (slipIsNew(month)) {                                                // 새 양식: 세부내역 (지급 · 공제)
