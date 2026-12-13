@@ -293,6 +293,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 주휴 기준 = 계약시간과 그 주 실근무 중 적은 쪽 (실근무가 계약보다 적은 주는 실근무로)
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
+// 2026-12-13 : 시간 명칭 통일 — 출퇴근시간(출근~퇴근) · 휴게시간 · 근로시간(= 출퇴근시간 - 휴게시간)
 // 2026-12-13 : 시급 % 입력(기본시급의 %), 이름을 정해 쓰는 시급 종류(settings 'wtypes', 기록 tag 'w:c1'), 12월부터 행사 시급 화면에서 뺌 (지난 달 계산은 그대로)
 // 2026-12-12 : 근무 확인(punch.confirmed) — 직원이 입력한 기록은 관리자가 확인(/admin/punch/confirm)해야 급여에 들어감. 관리자가 넣거나 고친 기록은 바로 확인됨. 예전 기록은 확인된 것으로 봄(confirmed 비어 있음)
 // 2026-11-09 : 지출분석 월세(rent)·부가가치세(vat) 저장
@@ -334,9 +335,9 @@ function outside(ts) {
   const t = x.h * 60 + x.mi;
   return t < o * 60 - GRACE_MIN || t > c * 60 + GRACE_MIN;
 }
-// 휴게 차감 (출근~퇴근 시간 m분 기준). 법: 일한 시간 4시간 이상 30분, 8시간 이상 1시간
-// 출근~퇴근 8시간 이상이면 1시간(30분×2) — 2026-11-25 기준 변경 (예전: 8시간 30분 이상)
-const breakMin = (m, use = 1) => !use ? 0 : m >= 480 ? 60 : m >= 240 ? 30 : 0; // use=0: 휴게 없이 전부 유급
+// 휴게시간 차감 (출퇴근시간 m분 기준). 근로시간 = 출퇴근시간 - 휴게시간. 출퇴근시간 4시간 이상 30분, 8시간 이상 1시간
+// 출퇴근시간 8시간 이상이면 1시간(30분×2) — 2026-11-25 기준 변경 (예전: 8시간 30분 이상)
+const breakMin = (m, use = 1) => !use ? 0 : m >= 480 ? 60 : m >= 240 ? 30 : 0; // use=0: 휴게시간 없이 출퇴근시간 = 근로시간
 // 직원별 '휴게 적용 시작일'(staff.break_from, YYYY-MM-DD): 그 날짜 이전 근무에는 자동 휴게를 적용하지 않음. 비우면 처음부터 적용
 const useBrkAt = (s, ts) => (s.use_break === 0 || (s.break_from && new Date(ts + KST).toISOString().slice(0, 10) < s.break_from)) ? 0 : 1;
 function dist(a, b, c, d) {
@@ -596,14 +597,14 @@ async function computePay(env, month, onlyId) {
       const worked = new Set(mine.filter(r => r.start >= w && r.start < we).map(r => dayStart(r.start)));
       const planned = [...new Set(sched.filter(r => r.staff_id === s.id && r.start >= w && r.start < we).map(r => dayStart(r.start)))];
       const missed = planned.filter(d => d < nowT && !worked.has(d)).length;
-      // 주휴 기준 시간: 그 주의 주 계약시간과 실제 근무시간(추가근무 제외) 중 적은 쪽. 계약시간이 없으면 실제 근무시간
+      // 주휴 기준 시간: 그 주의 주 계약시간과 근로시간(추가근무 제외) 중 적은 쪽. 계약시간이 없으면 근로시간
       const c = contractAt(s.id, new Date(sun + KST).toISOString().slice(0, 7));
       const useAct = !c || mins < c.weekly_min;
       const base = useAct ? mins : c.weekly_min, basis = useAct ? 'actual' : 'contract';
       let reason = '';
       if (we > nowT) reason = '이번 주 진행 중 (주가 끝나면 계산)';
       else if (uncW[w]) reason = `미확인 근무 ${uncW[w]}건 (확인/수정에서 확인하면 계산)`;
-      else if (base < WEEK_LIMIT_MIN) reason = !useAct ? `주 15시간 미만 계약 (계약 주 ${+(base / 60).toFixed(1)}시간)` : `주 15시간 미만 (실근무 ${+(mins / 60).toFixed(1)}시간)`;
+      else if (base < WEEK_LIMIT_MIN) reason = !useAct ? `주 15시간 미만 계약 (계약 주 ${+(base / 60).toFixed(1)}시간)` : `주 15시간 미만 (근로시간 ${+(mins / 60).toFixed(1)}시간)`;
       else if (missed) reason = `예정일 결근 ${missed}일`;
       else if ((!s.active || s.deleted) && lw < we) reason = '퇴사 (다음 주 근로 없음)';
       const ok = !reason, amount = ok ? Math.floor(Math.min(base, 40 * 60) / (40 * 60) * 8 * s.wage) : 0;
@@ -1127,7 +1128,7 @@ async function route(req, env) {
       }
       if (end <= row.start) return err(`출근 기록(${hm(row.start)})보다 이른 시각으로는 퇴근할 수 없습니다.`, 409);
       const len = (end - row.start) / MIN;
-      if (len > LONG_SHIFT_H * 60) warns.push(`이번 근무가 ${fmtH(Math.round(len))}입니다. 맞나요?`);
+      if (len > LONG_SHIFT_H * 60) warns.push(`이번 출퇴근시간이 ${fmtH(Math.round(len))}입니다. 맞나요?`);
       if (warns.length && !b.confirm) return json({ needConfirm: true, warns });
       const note = [row.note, ...(type === 'normal' ? warns : [])].filter(Boolean).join(' / ') || null;
       await env.DB.prepare("UPDATE punch SET end=?, status='done', end_type=?, raw_end=?, note=? WHERE id=?").bind(end, type, now, note, row.id).run();
@@ -1367,7 +1368,7 @@ async function route(req, env) {
     rows.push({ start: ms, end: me });
     const sb = (await env.DB.prepare('SELECT use_break, break_from FROM staff WHERE id=?').bind(sid).first()) || {}, ub = sb.use_break;
     const total = rows.reduce((a, r) => { const mm = (r.end - r.start) / MIN; return a + mm - breakMin(mm, useBrkAt(sb, r.start)); }, 0);
-    if (total >= WEEK_LIMIT_MIN) warns.push(`이 직원의 이번 주 스케줄이 ${ub === 0 ? '' : '휴게 제외 '}${fmtH(Math.round(total))}이 됩니다. 주 15시간 이상이면 주휴수당이 발생합니다.`);
+    if (total >= WEEK_LIMIT_MIN) warns.push(`이 직원의 이번 주 스케줄이 ${ub === 0 ? '' : '근로시간 '}${fmtH(Math.round(total))}이 됩니다. 주 15시간 이상이면 주휴수당이 발생합니다.`);
     if (warns.length && !b.confirm) return json({ needConfirm: true, warns });
     const stmts = same.map(r => env.DB.prepare('DELETE FROM schedule WHERE id=?').bind(r.id));
     stmts.push(myId ? env.DB.prepare('UPDATE schedule SET staff_id=?,start=?,end=? WHERE id=?').bind(sid, ms, me, myId)
@@ -1522,7 +1523,7 @@ async function route(req, env) {
     const ot = b.ot ? 1 : 0;                                                                             // 추가근무 체크
     const tag = String(b.tag || '').split(',').map(x => x.trim()).filter(x => /^(교육|행사|식사|기타(:.{0,30})?|w:c\d{1,3})$/.test(x)).join(',') || null;   // 근무 구분 (표시용)
     const v = validRange(s, e); if (v) return err(v);
-    if (bm != null && bm >= (e - s) / MIN) return err('휴게시간이 근무시간보다 깁니다.');
+    if (bm != null && bm >= (e - s) / MIN) return err('휴게시간이 출퇴근시간보다 깁니다.');
     if (await overlap(env, 'punch', sid, s, e, +b.id || 0)) return err('이 직원의 다른 근무 기록과 시간이 겹칩니다.', 409);
     if (b.id) {
       const before = await env.DB.prepare('SELECT * FROM punch WHERE id=?').bind(+b.id).first();
@@ -1656,7 +1657,7 @@ const inkC = c => lum(c) > .45 ? '#8a6d00' : c;                           // 흰
 const hhmm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const ymd = d => { d = new Date(d); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const mdw = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; };
-// 앱 전체 근무시간 표시 형식 통일: 4h30m (휴게가 있으면 뒤에 (휴.30))
+// 앱 전체 근로시간 표시 형식 통일: 4h30m (휴게가 있으면 뒤에 (휴.30))
 const fmtH = m => { m = Math.round(m || 0); return `${Math.floor(m / 60)}h${pad(m % 60)}m`; };
 const won = n => n.toLocaleString('ko-KR') + '원';
 const toMs = (date, time) => new Date(`${date}T${time}`).getTime();
@@ -1795,7 +1796,7 @@ async function login(v) {
 // ===== 주간표 =====
 function gridSection(admin) {
   const nav = `<div class="row ${admin ? '' : 'snav'}" id="wkNav" style="flex:0 0 auto;align-items:center;${!admin && MODE === 'real' ? 'display:none' : ''}"><button class="sm" data-w="-1">◀</button><b id="wk" style="min-width:120px;text-align:center"></b><button class="sm" data-w="1">▶</button></div>`;
-  const tabs = `<div class="tabs ${admin ? '' : 'stabs'}" style="flex:0 0 auto">${admin ? `<button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무시간표' : '근무확인'}</button><button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "기록하기"}</button>` : `<button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "기록하기"}</button><button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무시간표' : '근무확인'}</button>`}${admin ? '' : '<button class="sm" id="myConf">확정급여</button>'}</div>`;
+  const tabs = `<div class="tabs ${admin ? '' : 'stabs'}" style="flex:0 0 auto">${admin ? `<button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무표' : '근무확인'}</button><button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "기록하기"}</button>` : `<button class="sm ${MODE==='real'?'on':''}" data-m="real">${admin ? "출퇴근 기록" : "기록하기"}</button><button class="sm ${MODE==='plan'?'on':''}" data-m="plan">${admin ? '근무표' : '근무확인'}</button>`}${admin ? '' : '<button class="sm" id="myConf">확정급여</button>'}</div>`;
   return `<div class="card"><div class="gridhead">${admin ? nav : tabs + nav}</div>
     <div id="planBox" class="gframe admg" ${!admin && MODE === 'real' ? 'hidden' : ''}><div id="grid"></div><div class="legend" id="legend"></div></div>
     ${admin ? '<div class="card dsales" id="daySales" hidden></div>' : ''}
@@ -1839,8 +1840,8 @@ function ownerRanges(keys, di) {      // "요일-시" = 1시간, "요일-시.5" 
   [...sl].sort((a, b) => a - b).forEach(q => { const last = out[out.length - 1]; if (last && last[1] === q / 2) last[1] = (q + 1) / 2; else out.push([q / 2, (q + 1) / 2]); });
   return out;
 }
-// 근무 칸 아래쪽에 세로로 근무시간 (예정: 하늘색, 실제: 붉은색)
-// 표시하는 시간 = 급여에 지급되는 시간 (출근~퇴근 - 휴게). 휴게: 기록에 적은 값 > 추가근무는 0 > 직원 설정(휴게 없음·적용 시작일) > 자동 규칙
+// 근무 칸 아래쪽에 세로로 근로시간 (예정: 하늘색, 실제: 붉은색)
+// 표시하는 시간 = 근로시간 (출퇴근시간 - 휴게시간). 휴게: 기록에 적은 값 > 추가근무는 0 > 직원 설정(휴게 없음·적용 시작일) > 자동 규칙
 const gridBrk = (it, m) => {
   if (it.kind === 'real' && it.brk_min != null) return Math.min(+it.brk_min, m);
   if (it.ot) return 0;
@@ -2014,7 +2015,7 @@ function showPunch(pid, admin) {
     <table style="width:100%;border-collapse:collapse;font-size:15px">
       ${row('예정', plans.length ? plans.map(s => `${hhmm(s.start)} ~ ${hhmm(s.end)}`).join('<br>') : '<span class="muted">예정 없음</span>')}
       ${row('출퇴근', `<b>${hhmm(p.start)} ~ ${p.status === 'open' ? '' : p.status === 'missing' ? '?' : hhmm(p.end)}</b> ${state}${kindTxt(p) ? `<div><span class="kndt">${esc(kindTxt(p))}</span></div>` : ''}`)}
-      ${row('근무시간', mins != null ? (b => `<b>${fmtH(mins - b)}</b>${brkTxt(b)}`)(p.status === 'open' ? 0 : gridBrk(Object.assign({ kind: 'real' }, p), mins)) + (p.status === 'open' ? ' <span class="muted">(지금까지)</span>' : '') : '<span class="muted">퇴근 기록 없음</span>')}
+      ${row('근로시간', mins != null ? (b => `<b>${fmtH(mins - b)}</b>${brkTxt(b)}`)(p.status === 'open' ? 0 : gridBrk(Object.assign({ kind: 'real' }, p), mins)) + (p.status === 'open' ? ' <span class="muted">(지금까지)</span>' : '') : '<span class="muted">퇴근 기록 없음</span>')}
     </table>
     ${admin ? `<div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap">
       <button class="sm" id="ppEdit">기록 수정</button>${plans.length ? '<button class="sm" id="ppPlan">스케줄 수정</button>' : ''}</div>` : ''}`;
@@ -2083,7 +2084,7 @@ function drawMyCal(y, m) {
   const doneToday = MYMONTH !== today.slice(0, 7) && !missIn.length ? null : MYSHIFTS.some(x => ymd(x.start) === today) && !missY;
   const hint = $('#mHint');
   if (hint) { hint.className = 'mhint ' + (doneToday ? 'done' : 'todo');
-    hint.textContent = doneToday ? '기록 완료' : missY ? `기록하지 않은 날이 ${missDays.length}일 있습니다 (${missDays.slice().reverse().map(d => +d.slice(8) + '일').join(', ')}). 빨간 날짜를 눌러 기록하세요` : '오늘 날짜를 눌러 근무시간을 기록하세요'; }
+    hint.textContent = doneToday ? '기록 완료' : missY ? `기록하지 않은 날이 ${missDays.length}일 있습니다 (${missDays.slice().reverse().map(d => +d.slice(8) + '일').join(', ')}). 빨간 날짜를 눌러 기록하세요` : '오늘 날짜를 눌러 출퇴근시간을 기록하세요'; }
   if (hint && doneToday === null) hint.className = 'mhint';           // 다른 달을 보고 있을 때는 숨김
   let html = DOW.map((d, i) => `<div class="cdow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('') + '<div></div>'.repeat(first.getDay());
   for (let d = 1; d <= days; d++) {
@@ -2112,7 +2113,7 @@ async function openRecModal(rows, day) {
     return `<div class="recrow ${e.g.a && e.g.b ? 'isghost' : ''}">${e.plan ? '<span class="rtag">근무표 시간</span>' : e.id ? '<span class="rtag on">수정</span>' : '<span class="rtag on">직접 입력</span>'}
       <div class="rtimes">${t('a')}<span>~</span>${t('b')}</div>
       <div class="rkinds">${['base', 'ot', 'edu', 'etc'].map(k => `<label><input type="checkbox" data-rk="${k}" data-ri="${i}" ${(e.k || 'base') === k ? 'checked' : ''}> ${KTXT[k]}</label>`).join('')}</div>
-      <div class="muted" style="font-size:12.5px;margin-top:6px">${tm > 0 ? (bk => `근무시간 <b style="color:var(--ink);font-size:15px">${fmtP(tm - bk)}</b>${brkTxt(bk)}`)(e.k === 'ot' ? 0 : myBrk(tm)) : '시간을 눌러 고르세요'}</div></div>`; }).join('');
+      <div class="muted" style="font-size:12.5px;margin-top:6px">${tm > 0 ? (bk => `근로시간 <b style="color:var(--ink);font-size:15px">${fmtP(tm - bk)}</b>${brkTxt(bk)}`)(e.k === 'ot' ? 0 : myBrk(tm)) : '시간을 눌러 고르세요'}</div></div>`; }).join('');
   const draw = () => { const bx = $('#recBox'); if (!bx) return; bx.innerHTML = body();
     bx.querySelectorAll('[data-rt]').forEach(b => b.onclick = async () => {
       const e = rows[+b.dataset.ri], key = b.dataset.rt;
@@ -2140,7 +2141,7 @@ function drawMyDay() {
   const list = MYSHIFTS.filter(x => ymd(x.start) === MYDAY), plans = MYPLANS.filter(x => ymd(x.start) === MYDAY), d = new Date(MYDAY + 'T00:00');
   const cum = MYSHIFTS.filter(x => ymd(x.start) <= MYDAY).reduce((a, x) => a + x.paid, 0);
   $('#myDay').innerHTML = `<div class="todaybox"><b style="font-size:16px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>${isToday ? ' <span class="stamp wip" style="font-size:11px">오늘</span>' : ''}
-    ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th>${editable ? '<th></th>' : ''}<th>기록</th></tr>
+    ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>출퇴근</th><th>근로시간</th><th>월누계</th>${editable ? '<th></th>' : ''}<th>기록</th></tr>
       ${list.map(x => `<tr><td><span class="rng">${hhmm(x.start)}~${hhmm(x.end)}</span>${myKind(x) ? `<div class="kndt">${esc(myKind(x))}</div>` : ''}${endBadge(x) ? `<div>${endBadge(x)}</div>` : ''}${x.edited ? '<div class="muted" style="font-size:11px">수정됨</div>' : ''}${x.unconf ? '<div><span class="stamp wip" style="font-size:10.5px">관리자 확인 전</span></div>' : ''}</td>
         <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b><span class="muted" style="font-size:11.5px">${brkTxt(x.brk)}</span></td>
         <td><b class="cum">${fmtHM(cum)}</b></td>
@@ -2151,7 +2152,7 @@ function drawMyDay() {
     </div>
     ${editable ? `<div style="margin-top:10px"><button class="pri" id="myRec" style="width:100%">📝 ${dayName} 근무 기록하기</button></div>` : ''}
     ${MYDAY < today && !editable ? '<div class="warnlist" style="background:#f4f1ed;margin-top:8px">기록·수정 기간(같은 달 안에서 오늘 포함 3일)이 지났습니다. 수정이 필요하면 <b>관리자에게 요청</b>하세요.</div>' : ''}
-    <div class="muted" style="font-size:11.5px;margin-top:6px">월누계: 이달 1일부터 이 날까지 휴게를 뺀 근무시간 합계 (급여 계산과 같은 시간)</div>
+    <div class="muted" style="font-size:11.5px;margin-top:6px">월누계: 이달 1일부터 이 날까지 근로시간 합계 (급여 계산과 같은 시간). 근로시간 = 출퇴근시간 − 휴게시간</div>
     <div id="myMonthList"></div>`;
   drawMyMonth();                                     // 이달의 근무는 항상 보이게
   if (!editable) return;
@@ -2169,8 +2170,8 @@ function drawMyMonth() {                           // 이달의 근무 전체 (�
     <td class="wkc"><b class="wk">${fmtHM(x.paid)}</b><span class="muted" style="font-size:11.5px">${brkTxt(x.brk)}</span></td><td><b class="cum">${fmtHM(cum)}</b></td>
     <td class="mnote">${x.memo ? esc(x.memo).replace(/\n/g, '<br>') : ''}</td></tr>`; }).join('');
   $('#myMonthList').innerHTML = `<div style="margin-top:14px;border-top:2px solid var(--line);padding-top:10px">
-    <b style="font-size:16px">이달의 근무 · ${+MYMONTH.slice(5)}월</b> <span class="muted">${days.size}일 · 합계 ${fmtHM(cum)}</span>
-    ${rows ? `<div class="dayscroll"><table class="dayt"><tr><th>날짜</th><th>근무구간</th><th>근무시간</th><th>월누계</th><th>기록</th></tr>${rows}</table></div>`
+    <b style="font-size:16px">이달의 근무 · ${+MYMONTH.slice(5)}월</b> <span class="muted">${days.size}일 · 근로시간 합계 ${fmtHM(cum)}</span>
+    ${rows ? `<div class="dayscroll"><table class="dayt"><tr><th>날짜</th><th>출퇴근</th><th>근로시간</th><th>월누계</th><th>기록</th></tr>${rows}</table></div>`
       : '<div class="muted" style="margin-top:8px">이달 근무 기록이 없습니다.</div>'}</div>`;
   document.querySelectorAll('[data-mgo]').forEach(a => a.onclick = ev => { ev.preventDefault(); MYDAY = a.dataset.mgo; const [y, m] = MYMONTH.split('-').map(Number); drawMyCal(y, m); drawMyDay(); $('#mcal').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 }
@@ -2202,7 +2203,7 @@ async function loadMyPay(month) {
   $('#myPayBody').innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px"><button class="sm" id="mpPrev" style="flex:0 0 auto">◀</button>
       <b style="text-align:center">${y}년 ${m}월 <span class="stamp ${s.confirmedAt ? 'ok' : 'wip'}" style="font-size:11px">${s.confirmedAt ? '확정' : month === cur ? '현재까지' : '확정 전 계산'}</span></b>
       <button class="sm" id="mpNext" style="flex:0 0 auto" ${month >= cur ? 'disabled' : ''}>▶</button></div>
-    <table class="pay"><tr><th>근무일</th><th>근무시간</th><th>급여</th></tr>
+    <table class="pay"><tr><th>근무일</th><th>근로시간</th><th>급여</th></tr>
     <tr><td>${s.days}일</td><td>${fmtH(s.paid)}${brkTxt(s.brk)}</td><td><b>${won(s.pay)}</b></td></tr></table>
     ${s.unresolved ? `<div class="warnlist" style="background:#fde3e3">퇴근누락 기록 ${s.unresolved}건은 빠져 있습니다. 수정 요청을 보내주세요.</div>` : ''}
     <div class="row" style="margin-top:8px"><button class="sm" id="mpView">자세히 보기</button></div>
@@ -2268,7 +2269,7 @@ async function leave(type, row) {
   const pos = await getPos();
   const r = await run(() => withConfirm('/punch/out', { ...pos, type }));
   if (!r || !r.ok) return;
-  toast(`${END_LABEL[r.type] || '퇴근'} ${hhmm(r.at)} 기록 · 오늘 ${fmtH(r.minutes)}`, 4000);
+  toast(`${END_LABEL[r.type] || '퇴근'} ${hhmm(r.at)} 기록 · 출퇴근시간 ${fmtH(r.minutes)}`, 4000);
   if (type === 'normal') logout(); else renderStaff();
 }
 async function requestEdit(p, day) {
@@ -2465,8 +2466,8 @@ function tabGrid() {
     <label>날짜</label><input type="date" id="sD" value="${ymd(Math.max(WEEK, Date.now()))}">
     <div class="row"><div><label>시작</label><input type="time" id="sA" value="07:00"></div><div><label>종료</label><input type="time" id="sB" value="11:00"></div></div>
     <div class="row" style="margin-top:12px"><button class="pri" id="sAdd">추가</button><button id="sCopy">이 주 → 다음 주로 복사</button></div></div>
-    <div class="card"><b>직원별 근무시간 · 급여</b> <span class="muted" id="wkPayHint" style="font-size:12px"></span><div class="scroll-x" id="wkPay"><div class="muted" style="padding:10px 0">불러오는 중...</div></div>
-      <div class="muted" style="font-size:12px;margin-top:8px;line-height:1.6">위 달력에서 보고 있는 주의 실제 출퇴근 기록(휴게 제외)을 오늘까지 계산합니다. 주급은 그 주 근무 급여, 주휴는 그 주의 주휴수당(주가 끝나고 조건을 채우면 표시),
+    <div class="card"><b>직원별 근로시간 · 급여</b> <span class="muted" id="wkPayHint" style="font-size:12px"></span><div class="scroll-x" id="wkPay"><div class="muted" style="padding:10px 0">불러오는 중...</div></div>
+      <div class="muted" style="font-size:12px;margin-top:8px;line-height:1.6">위 달력에서 보고 있는 주의 실제 출퇴근 기록으로 근로시간(출퇴근시간 − 휴게시간)을 오늘까지 계산합니다. 주급은 그 주 근무 급여, 주휴는 그 주의 주휴수당(주가 끝나고 조건을 채우면 표시),
         누적급여는 그 주 월요일이 속한 달의 1일부터 오늘까지의 급여이고 괄호는 그중 주휴수당입니다.</div></div>`;
   bindGrid(true, PREWEEK); PREWEEK = null;
   $('#sAdd').onclick = async () => {
@@ -2576,7 +2577,7 @@ async function tabTpl() {
   {                                                  // 퇴사한 직원(재직 아님) 칸은 근무표를 열 때마다 지움
     const act = new Set(STAFF.filter(s => s.active && !s.deleted).map(s => +s.id)); let cut = 0;
     for (const k in TPL) { const v = TPL[k].filter(x => x === 'O' || act.has(+x)); cut += TPL[k].length - v.length; if (v.length) TPL[k] = v; else delete TPL[k]; }
-    if (cut) { if (ADMPRAC) dirty(); else TPL_DIRTY = true; setTimeout(() => toast('퇴사한 직원의 근무시간을 근무표에서 지웠습니다. [저장]을 눌러 주세요', 4000), 300); }
+    if (cut) { if (ADMPRAC) dirty(); else TPL_DIRTY = true; setTimeout(() => toast('퇴사한 직원의 근무 칸을 근무표에서 지웠습니다. [저장]을 눌러 주세요', 4000), 300); }
   }
   const active = STAFF.filter(s => s.active);
   const H0 = Math.min(...CFG.OPEN.map(x => x[0])), H1 = Math.max(TPL_END, ...CFG.OPEN.map(x => x[1]));
@@ -2602,7 +2603,7 @@ async function tabTpl() {
       <div class="tgrid" id="tg">${g}</div>
       <div style="text-align:right;margin-top:8px"><button class="sm" id="tClear">직원 근무 모두 지우기 (Owner 표시는 유지)</button></div>
     </div>
-    <div class="card"><b>근무자별 주간 근무시간</b><div class="scroll-x" id="tsum"></div>
+    <div class="card"><b>근무자별 주간 근로시간</b><div class="scroll-x" id="tsum"></div>
       <div class="muted" style="margin-top:8px" id="tnote"></div></div>`;
   document.querySelectorAll('.tc[data-k]').forEach(drawCell);
   markSide();
@@ -2731,16 +2732,16 @@ function drawSummary() {
     const tot = hrs.reduce((a, b) => a + b, 0), paid = paidDay.reduce((a, b) => a + b, 0);
     if (!tot && !s.active) continue;
     const wk = Math.floor(paid * s.wage / 60), mon = Math.floor(paidDay.reduce((a, m, d) => a + m * dayCount[d], 0) * s.wage / 60);
-    // 주휴수당(주): 직원의 이번 달 주 계약시간(없으면 표의 유급시간)이 15시간 이상이면 발생, 금액 = 기준시간(최대 40시간)/40 × 8시간 × 시급 (급여 탭과 같은 식). 월 예상에는 그 달 일요일 수만큼 더하고, 괄호에 그 주휴수당 합계를 표시
+    // 주휴수당(주): 직원의 이번 달 주 계약시간(없으면 표의 근로시간)이 15시간 이상이면 발생, 금액 = 기준시간(최대 40시간)/40 × 8시간 × 시급 (급여 탭과 같은 식). 월 예상에는 그 달 일요일 수만큼 더하고, 괄호에 그 주휴수당 합계를 표시
     const ct = contractNow(s, y + '-' + String(mo + 1).padStart(2, '0')), jc = !!(ct && ct.min > 0), jb = jc ? ct.min : paid;
     const ju = jb >= 900 ? Math.floor(Math.min(jb, 40 * 60) / (40 * 60) * 8 * s.wage) : 0, juMon = ju * dayCount[6], monAll = mon + juMon;
     totPay += wk; totJu += ju; totJuMon += juMon; totMon += monAll; if (paid >= 900 || jb >= 900) over.push({ name: esc(s.name), tot, paid, jb, jc });
     const bd = days.map((r, d) => r.some(([x, z]) => z - x >= 4) ? TDAYS[d] : '').filter(Boolean);
-    if (bd.length) brk.push(`${esc(s.name)}(${bd.join('·')})${ub ? '' : ' <span style="color:var(--sub);font-weight:400">휴게 없음·전부 유급</span>'}`);
+    if (bd.length) brk.push(`${esc(s.name)}(${bd.join('·')})${ub ? '' : ' <span style="color:var(--sub);font-weight:400">휴게시간 없음 (출퇴근시간 = 근로시간)</span>'}`);
     rows += `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${s.color}"></i> ${esc(s.name)}</td>
       ${paidDay.map((m, d) => `<td>${m ? fmtH(m) + (hrs[d] * 60 - m ? `<br><small class="muted">${brkTxt(hrs[d] * 60 - m).trim()}</small>` : '') : '<span class="muted">-</span>'}</td>`).join('')}
       <td style="text-align:center"><span class="hcirc ${paid >= 900 ? 'over' : ''}">${fmtH(paid)}</span></td>
-      <td style="text-align:center">${won(wk)}</td><td style="text-align:center">${ju ? won(ju) + `<br><small class="muted">${jc ? '계약' : '유급'} ${fmtH(jb)}</small>` : '<span class="muted">-</span>'}</td><td style="text-align:center">${won(monAll)}${juMon ? ` <span class="muted">(${won(juMon)})</span>` : ''}</td></tr>`;
+      <td style="text-align:center">${won(wk)}</td><td style="text-align:center">${ju ? won(ju) + `<br><small class="muted">${jc ? '계약' : '근로'} ${fmtH(jb)}</small>` : '<span class="muted">-</span>'}</td><td style="text-align:center">${won(monAll)}${juMon ? ` <span class="muted">(${won(juMon)})</span>` : ''}</td></tr>`;
   }
   // 요일별 빈 시간 (아무도 없는 영업시간)
   const gaps = TDAYS.map((_, d) => { const [o, c] = openOf(d); let n = 0; for (let q = o * 2; q < c * 2; q++) if (!slotAny(d, q)) n += 0.5; return n; });
@@ -2753,11 +2754,11 @@ function drawSummary() {
   const juhu = over.filter(o => o.jb >= 900), near = over.filter(o => o.jb < 900);
   const line = (label, body, color) => `<div style="margin-top:3px"><b>${label}:</b> <b style="color:${color}">${body}</b></div>`;
   $('#tnote').innerHTML =
-      line('주휴수당', juhu.length ? juhu.map(o => `${o.name}(${o.jc ? '계약' : '유급'} ${fmtH(o.jb)})`).join(', ') : '해당자 없음', juhu.length ? 'var(--bad)' : '#2f6fd6')
-    + (near.length ? `<div class="muted" style="margin-left:4px">└ ${near.map(o => `${o.name}: 유급 ${fmtH(o.paid)} · ${o.jc ? '계약' : '유급'} ${fmtH(o.jb)}`).join(', ')} → 15h00m 미만이라 해당 없음</div>` : '')
+      line('주휴수당', juhu.length ? juhu.map(o => `${o.name}(${o.jc ? '계약' : '근로'} ${fmtH(o.jb)})`).join(', ') : '해당자 없음', juhu.length ? 'var(--bad)' : '#2f6fd6')
+    + (near.length ? `<div class="muted" style="margin-left:4px">└ ${near.map(o => `${o.name}: 근로 ${fmtH(o.paid)} · ${o.jc ? '계약' : '근로'} ${fmtH(o.jb)}`).join(', ')} → 15h00m 미만이라 해당 없음</div>` : '')
     + line('휴게시간', brk.length ? brk.join(', ') : '해당자 없음', brk.length ? '#b26a00' : '#2f6fd6')
-    + '<div style="margin-top:6px">합계(휴게 제외 유급시간): <span class="hcirc sm">파랑</span> 15h00m 미만 · <span class="hcirc sm over">빨강</span> 15h00m 이상. 요일 칸 아래 (휴.30)은 휴게시간(분).<br>'
-    + '휴게시간: 4시간 이상 일하면 30분, 8시간 이상 일하면 1시간을 근무 중에 줘야 합니다 (출근~퇴근 8시간 이상이면 1시간 차감, 추가근무 기록은 휴게 없음). 주휴수당은 직원의 <b>주 계약시간</b>이 15시간 이상일 때 발생하며 금액도 계약시간 기준입니다 (계약시간이 없는 직원은 표의 유급 시간 기준).</div>';
+    + '<div style="margin-top:6px">합계(근로시간 = 출퇴근시간 − 휴게시간): <span class="hcirc sm">파랑</span> 15h00m 미만 · <span class="hcirc sm over">빨강</span> 15h00m 이상. 요일 칸 아래 (휴.30)은 휴게시간(분).<br>'
+    + '휴게시간: 근무 중 4시간마다 30분을 줍니다 (출퇴근시간 4시간 이상이면 30분, 8시간 이상이면 1시간 차감, 추가근무 기록은 휴게시간 없음). 주휴수당은 직원의 <b>주 계약시간</b>이 15시간 이상일 때 발생하며 금액도 계약시간 기준입니다 (계약시간이 없는 직원은 표의 근로시간 기준).</div>';
 }
 // 연습으로 만들어 서버에 저장해 둔 계획들 중에서 주간근무표만 골라 실제 근무표 편집판으로 불러옴 (저장을 눌러야 실제에 반영)
 async function loadTplFromPlan() {
@@ -2852,7 +2853,7 @@ function drawCal(y, m) {
   $('#cal').innerHTML = html;
   document.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => { PDAY = b.dataset.cd; drawCal(y, m); drawDay(); });
 }
-const fmtHM = m => `<span class="hn">${Math.floor(m / 60)}</span>h<span class="hn">${pad(Math.round(m % 60))}</span>m`;   // 7h30m (숫자만 황색) · 급여에 지급되는 시간(휴게 제외)
+const fmtHM = m => `<span class="hn">${Math.floor(m / 60)}</span>h<span class="hn">${pad(Math.round(m % 60))}</span>m`;   // 7h30m (숫자만 황색) · 근로시간 (출퇴근시간 - 휴게시간)
 const fmtP = m => fmtH(m);                                                            // 4h30m (글자만)
 const brkTxt = b => b ? ` (휴.${b})` : '';   // 표시 예: 4h30m (휴.30)
 function paidMin(p) { if (p.status !== 'done' || !p.end) return 0; const min = Math.round((p.end - p.start) / MIN); return min - brkOf(p, min); }
@@ -2890,11 +2891,11 @@ function drawDay() {
   $('#dayBox').innerHTML = `<div class="gridhead"><b style="font-size:17px">${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})</b>
       <span style="display:flex;gap:6px;flex:0 0 auto">${list.some(p => p.status === 'done' && p.confirmed === 0) ? '<button class="sm" id="pChkAll">✓ 이 날 모두 확인</button>' : ''}<button class="sm pri" id="pAdd">+ 기록 추가</button></span></div>
     ${list.some(p => p.status === 'done' && p.confirmed === 0) ? '<div class="warnlist" style="background:#fff8e1;margin-top:8px">직원이 입력한 <b>미확인</b> 기록이 있습니다. 시간을 확인하고 <b>확인</b> 칸을 체크하세요. 체크한 기록만 급여에 들어갑니다.</div>' : ''}
-    ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무자</th><th>근무구간</th><th>근무시간<br><small>(휴게 제외)</small></th><th>월누계</th><th>주휴수당</th><th>월급여<br><small>(이 날까지)</small></th><th class="cck">확인</th><th>기록</th><th></th></tr>${body}
+    ${list.length ? `<div class="dayscroll"><table class="dayt"><tr><th>근무자</th><th>출퇴근</th><th>근로시간</th><th>월누계</th><th>주휴수당</th><th>월급여<br><small>(이 날까지)</small></th><th class="cck">확인</th><th>기록</th><th></th></tr>${body}
       <tr class="sum"><td colspan="2">합계</td><td><b class="wk">${fmtHM(sum)}</b></td><td><b class="cum">${fmtHM(cumSum)}</b></td><td class="jpay"><b>${jhSum.toLocaleString('ko-KR')}</b><small>원</small></td><td class="mpay"><b>${paySum.toLocaleString('ko-KR')}</b><small>원</small></td><td></td><td></td><td></td></tr></table></div>
       <div class="muted swipehint" style="font-size:11.5px;margin-top:6px">← 표를 옆으로 밀면 수정 · 삭제 버튼이 보입니다</div>
       <div class="muted" style="font-size:11.5px;margin-top:6px">확인: 직원이 입력한 기록은 확인 칸을 체크해야 급여에 들어갑니다 (월누계·주휴수당·월급여도 확인한 기록만). 관리자가 추가하거나 [수정]으로 저장한 기록은 자동으로 확인됩니다.</div>
-      <div class="muted" style="font-size:11.5px;margin-top:6px">기록 칸은 쓰고 칸 밖을 누르면 저장됩니다. 월누계: 이달 1일부터 이 날까지 휴게를 뺀 근무시간. 주휴수당: 이 날까지 끝난 주 중 조건(주 15시간 이상·개근)을 채운 주. 월급여: 시급 × 월누계 + 주휴수당 (추가근무로 체크한 기록은 추가근무 시급으로 계산)</div>`
+      <div class="muted" style="font-size:11.5px;margin-top:6px">기록 칸은 쓰고 칸 밖을 누르면 저장됩니다. 월누계: 이달 1일부터 이 날까지 근로시간 합계 (근로시간 = 출퇴근시간 − 휴게시간). 주휴수당: 이 날까지 끝난 주 중 조건(주 15시간 이상·개근)을 채운 주. 월급여: 시급 × 월누계 + 주휴수당 (추가근무로 체크한 기록은 추가근무 시급으로 계산)</div>`
       : '<div class="muted" style="margin-top:10px">이 날은 근무 기록이 없습니다.</div>'}`;
   $('#pAdd').onclick = () => editPunch(null, false, PDAY);
   const setConf = async (ids, on) => {                                  // 근무 확인 체크 → 서버 저장 → 월누계·주휴·월급여 다시 계산
@@ -3020,7 +3021,7 @@ async function bulkPunch() {
     return d ? `<tr><td>${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})</td><td>${esc(r.name)}</td><td>${r.a}~${r.b}${min > 0 ? (b => `<div class="muted" style="font-size:11px">${fmtH(min - b)}${brkTxt(b)}</div>`)(brkOf({ brk_min: r.brk, staff_id: r.sid, ot: r.ot, start: r.start }, min)) : ''}</td><td>${kind || '-'}</td><td>${st}</td></tr>`
       : `<tr><td colspan="4">${esc(r.raw)}</td><td>${st}</td></tr>`; };
   const go = await modal(`<h3>미리보기 — 저장 ${todo.length}건${bad.length ? ` · <span style="color:var(--bad)">확인 필요 ${bad.length}건</span>` : ''}</h3>
-    <div class="dayscroll" style="max-height:55vh;overflow:auto"><table class="dayt"><tr><th>날짜</th><th>이름</th><th>근무구간</th><th>구분</th><th>처리</th></tr>${rows.map(tr).join('')}</table></div>
+    <div class="dayscroll" style="max-height:55vh;overflow:auto"><table class="dayt"><tr><th>날짜</th><th>이름</th><th>출퇴근</th><th>구분</th><th>처리</th></tr>${rows.map(tr).join('')}</table></div>
     ${bad.length ? '<div class="muted" style="font-size:12px;margin-top:6px">✕ 표시 줄은 저장하지 않습니다. 고치려면 취소 후 글을 수정하세요.</div>' : ''}`, todo.length ? `${todo.length}건 저장` : '닫기', () => true);
   if (!go || !todo.length) return;
   let done = 0; const fail = [];
@@ -3040,7 +3041,7 @@ async function editPunch(p, fromWeek, day) {
   const noBrk = id => { const s = STAFF.find(x => x.id === +id); return s && (s.use_break === 0 || (s.break_from && dd < s.break_from)); };
   const autoBrk = (id, min, ot) => noBrk(id) || ot ? 0 : min >= 480 ? 60 : min >= 240 ? 30 : 0;      // 직원 설정에 따른 자동 휴게
   const defBrk = p && p.brk_min != null ? p.brk_min : '';                                  // 비워 두면 직원 설정을 따름
-  setTimeout(() => {                                  // 근무시간(휴게 제외)을 바로 보여 준다
+  setTimeout(() => {                                  // 근로시간(출퇴근시간 - 휴게시간)을 바로 보여 준다
     const upd = keep => { const el = $('#kW'); if (!el) return;
       const a = $('#kA').value, b = $('#kB').value, rEl = $('#kR');
       const ok = [...document.querySelectorAll('.mbg [data-ok]')].pop();
@@ -3051,7 +3052,7 @@ async function editPunch(p, fromWeek, day) {
       const au = autoBrk($('#kS').value, min, $('#kO') && $('#kO').checked);
       if (rEl.dataset.m !== '1' && keep !== true) rEl.value = au ? au : '';       // 직접 고치기 전에는 자동 휴게(휴게 적용일 이후)를 칸에 채워 보여 줌
       const r = rEl.value.trim(), br = r === '' ? au : Math.max(0, +r || 0);
-      el.textContent = min - br > 0 ? `${fmtP(min - br)}${brkTxt(br)}` : '휴게시간이 너무 깁니다';
+      el.textContent = min - br > 0 ? `${fmtP(min - br)}${brkTxt(br)}` : '휴게시간이 출퇴근시간보다 깁니다';
     };
     ['kA', 'kB'].forEach(id => { const el = $('#' + id); if (el) el.oninput = upd; });
     const kr = $('#kR'); kr.dataset.m = defBrk !== '' ? '1' : '';
@@ -3064,8 +3065,8 @@ async function editPunch(p, fromWeek, day) {
     $('#kBb').onclick = async () => { const v = await pickTime($('#kB').value || $('#kA').value || '15:00', '퇴근 시간', t => $('#kA').value && mins(t) <= mins($('#kA').value) ? '퇴근시간이 출근시간보다 빠릅니다' : '');
       if (v) { $('#kB').value = v; $('#kBb').innerHTML = tLabel(v); upd(); } };
     const ks = $('#kS'), sync = () => { const off = noBrk(ks.value);
-      $('#kR').placeholder = off ? '비우면 0 (직원 설정: 휴게 없음)' : '비우면 자동 (4시간 이상 30분 · 8시간 이상 60분 · 추가근무는 0)';
-      $('#kRn').innerHTML = off ? `이 날은 <b>직원 설정</b>상 휴게가 없습니다 (직원 메뉴의 휴게시간 적용일 이전이거나 휴게 사용 해제). 필요하면 분을 직접 넣으세요.` : `<b>휴게시간 적용일 이후</b>라 자동으로 채워집니다 (4시간 이상 30분 · 8시간 이상 60분 · 추가근무는 0). 이 날만 다르게 하려면 분을 고치세요 (고친 값이 우선).`; upd(); };
+      $('#kR').placeholder = off ? '비우면 0 (직원 설정: 휴게 없음)' : '비우면 자동 (출퇴근시간 4시간 이상 30분 · 8시간 이상 60분 · 추가근무는 0)';
+      $('#kRn').innerHTML = off ? `이 날은 <b>직원 설정</b>상 휴게가 없습니다 (직원 메뉴의 휴게시간 적용일 이전이거나 휴게 사용 해제). 필요하면 분을 직접 넣으세요.` : `<b>휴게시간 적용일 이후</b>라 자동으로 채워집니다 (출퇴근시간 4시간 이상 30분 · 8시간 이상 60분 · 추가근무는 0). 이 날만 다르게 하려면 분을 고치세요 (고친 값이 우선).`; upd(); };
     if (ks) ks.onchange = sync; sync();
     const ke = $('#kEtc'); if (ke) ke.onchange = () => { const t = $('#kEtcT'); t.hidden = !ke.checked; if (ke.checked) t.focus(); };
   }, 0);
@@ -3082,7 +3083,7 @@ async function editPunch(p, fromWeek, day) {
       <label><input type="checkbox" id="kEtc" ${tagEtc(p) != null ? 'checked' : ''}> <b>기타</b>${WTYPES.some(c => c.n === '기타') ? '<small class="muted">(표시만)</small>' : ''}</label></div>
       <input type="text" id="kEtcT" maxlength="30" placeholder="기타 내용 (예: 매장 청소)" value="${esc(tagEtc(p) || '')}" ${tagEtc(p) != null ? '' : 'hidden'}>
       <div class="muted">추가: <b>추가근무 시급</b>으로 계산 (급여 탭에서 설정) · 교육${WTYPES.length ? '·' + WTYPES.map(c => esc(c.n) + '시급').join('·') : ''}: 각 시급 (급여 탭) · 기타: 표시만 (기본 시급)</div></div>
-    <div class="wbox">근무시간 (휴게 제외): <b id="kW">-</b></div>`, '저장', () => {
+    <div class="wbox">근로시간: <b id="kW">-</b></div>`, '저장', () => {
       const d = $('#kD').value, a = $('#kA').value, b = $('#kB').value, r = $('#kR').value.trim();
       if (!d || !a || !b) { toast('날짜와 시간을 모두 입력하세요'); return false; }
       if (r !== '' && !(+r >= 0)) { toast('휴게시간은 0 이상의 분으로 넣으세요'); return false; }
@@ -3127,7 +3128,7 @@ async function tabPay() {
       <button type="button" class="sm" id="wtAdd" style="margin-top:6px">＋ 시급 종류 추가</button>
       <div class="muted" style="font-size:12px;margin-top:6px">금액(원)을 넣거나 <b>90%</b>처럼 <b>%</b>만 넣으면 기본시급(직원 시급)의 %로 계산합니다. 비워 두면 기본 시급. 확인/수정에서 그 이름으로 체크한 기록에 적용됩니다. 한 기록에 여러 개를 체크하면 추가 → 교육 → 추가한 시급 순으로 하나만 적용됩니다.</div>
       <button class="pri" id="wSave" style="width:100%;margin-top:10px">시급 저장</button></div>
-    <div class="card"><b>${PAY.month} 인건비 합계: ${won(sum)}</b><div class="muted">휴게시간 차감: 근무기록/수정에서 휴게를 적은 날은 적은 시간만큼. 그 밖의 날은 직원 탭에서 "휴게시간 사용"인 사람만 출근~퇴근 4시간 이상 30분, 8시간 이상 1시간 (추가근무 기록은 휴게 없음)<br><b>확정한 달은 확정 때의 금액이 그대로 유지</b>됩니다. 설정·기록을 바꿔도 변하지 않고, '다시 확정'이나 '확정 취소'를 할 때만 바뀝니다.</div>
+    <div class="card"><b>${PAY.month} 인건비 합계: ${won(sum)}</b><div class="muted">휴게시간 차감: 근무기록/수정에서 휴게를 적은 날은 적은 시간만큼. 그 밖의 날은 직원 탭에서 "휴게시간 사용"인 사람만 출퇴근시간 4시간 이상 30분, 8시간 이상 1시간 (추가근무 기록은 휴게시간 없음). 근로시간 = 출퇴근시간 − 휴게시간<br><b>확정한 달은 확정 때의 금액이 그대로 유지</b>됩니다. 설정·기록을 바꿔도 변하지 않고, '다시 확정'이나 '확정 취소'를 할 때만 바뀝니다.</div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         ${confAt ? `<span class="stamp ok">확정됨 ${mdw(confAt)} ${hhmm(confAt)}</span>` : '<span class="stamp wip">확정 전</span>'}
         <span style="flex:1"></span>
@@ -3138,7 +3139,7 @@ async function tabPay() {
       ${chg.length ? `<div class="warnlist" style="margin-top:8px">확정 뒤 설정·기록이 바뀌어 현재 계산과 다른 직원이 있습니다. 화면과 명세서에는 <b>확정 금액</b>이 표시됩니다.<br>${chg.map(s => `${esc(s.name)} 확정 ${won(shownTot(s))} → 현재 계산 ${won(shownLive(s))}`).join('<br>')}<br><span class="muted">현재 계산 값으로 바꾸려면 '다시 확정'을 누르세요.</span></div>` : ''}</div>` +
     PAY.staff.map(s => `<div class="card" style="border-left:5px solid ${s.color}">
       <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${s.changed ? ' <span class="badge warn">현재 계산과 다름</span>' : ''}${s.unconfN ? ` <span class="badge warn">미확인 ${s.unconfN}건</span>` : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
-      <table class="pay t6" style="margin-top:6px"><tr><th>근로일수</th><th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th><th>시급</th></tr>
+      <table class="pay t6" style="margin-top:6px"><tr><th>근로일수</th><th>출퇴근시간</th><th>휴게시간</th><th>근로시간</th><th>시급</th></tr>
       <tr><td>${s.days}일</td><td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td><td>${won(s.wage)}</td></tr></table>
       <table class="pay bx" style="margin-top:8px"><tr>${payItems(s).map(x => `<th>${x.n}</th>`).join('')}<th>주휴</th><th>월급여</th></tr>
       <tr class="calc">${payItems(s).map(x => `<td>${x.min ? `${hrsTxt(x.min)}<br>× ${won(x.w)}` : '-'}</td>`).join('')}<td>${(n => n ? n + '주' : '-')((s.juhuWeeks || []).filter(w => w.ok).length)}</td><td>합계</td></tr>
@@ -3280,16 +3281,16 @@ const payItems = s => [
 const kindOf = x => x.kind || (x.ot ? 'ot' : 'base');
 const baseOf = s => s.basePay != null ? s.basePay : s.pay;          // 기본급 (추가근무수당 제외)
 const totOf = s => s.payTotal != null ? s.payTotal : s.pay;          // 월 급여 = 기본급 + 주휴수당 (예전 확정본은 기본급만)
-const juhuTxt = s => (s.juhuWeeks || []).map(w => `${mdw(w.week)}~${mdw(w.week + 6 * DAY).replace(/\(.\)/, '')} 주 · 실근무 ${fmtH(w.minutes)}${/계약일/.test(w.reason || '') ? '' : w.basis === 'contract' ? ` · 계약 ${fmtH(w.base)}` : w.contract != null ? ` · 계약 ${fmtH(w.contract)} (실근무가 적어 실근무 기준)` : ' · 계약시간 없음(실근무 기준)'} → ${w.ok ? won(w.amount) : '없음 (' + w.reason + ')'}`);
-function workListHTML(s, check = true, withUnc = false) {   // withUnc: 관리자 급여 탭 — 미확인 근무도 함께 보이고 기타란에 '미확인' (급여에는 안 들어감)
+const juhuTxt = s => (s.juhuWeeks || []).map(w => `${mdw(w.week)}~${mdw(w.week + 6 * DAY).replace(/\(.\)/, '')} 주 · 근로시간 ${fmtH(w.minutes)}${/계약일/.test(w.reason || '') ? '' : w.basis === 'contract' ? ` · 계약 ${fmtH(w.base)}` : w.contract != null ? ` · 계약 ${fmtH(w.contract)} (근로시간이 적어 근로시간 기준)` : ' · 계약시간 없음(근로시간 기준)'} → ${w.ok ? won(w.amount) : '없음 (' + w.reason + ')'}`);
+function workListHTML(s, check = true, withUnc = false, oldT = false) {   // oldT: 10·11월분 명세서는 예전 용어 그대로   // withUnc: 관리자 급여 탭 — 미확인 근무도 함께 보이고 기타란에 '미확인' (급여에는 안 들어감)
   const unc = withUnc ? (s.unconfShifts || []) : [];
   const rows = s.shifts.concat(unc).sort((a, b) => a.start - b.start);
-  return `<h3>근무 내역 (${s.shifts.length}회${unc.length ? ` · 미확인 ${unc.length}회` : ''})</h3><table class="wl"><colgroup><col style="width:15%"><col style="width:24%"><col style="width:14%"><col style="width:32%"><col style="width:15%"></colgroup><tr><th>날짜</th><th>출퇴근</th><th>휴게</th><th>구분</th><th>기타</th></tr>
+  return `<h3>근무 내역 (${s.shifts.length}회${unc.length ? ` · 미확인 ${unc.length}회` : ''})</h3><table class="wl"><colgroup><col style="width:15%"><col style="width:24%"><col style="width:14%"><col style="width:32%"><col style="width:15%"></colgroup><tr><th>날짜</th><th>출퇴근</th><th>${oldT ? '휴게' : '휴게시간'}</th><th>${oldT ? '구분' : '구분 · 근로시간'}</th><th>기타</th></tr>
     ${rows.map(x => { const kd = kindOf(x), rest = tagArr(x).filter(t => t !== KN[kd] && t !== '식사' && !t.startsWith('w:')).map(t => t.startsWith('기타') ? (t.slice(3) || '기타') : t).join(', ');
       return `<tr${x.unconf ? ' class="unc"' : ''}><td>${mdw(x.start)}</td><td style="white-space:nowrap">${hhmm(x.start)} ~ ${hhmm(x.end)}</td><td>${x.brk ? x.brk + '분' : '-'}</td><td class="kdc${kd !== 'base' ? ' x' : ''}"><span>${esc(knOf(kd, s))}</span><span>${fmtH(x.paid)}</span></td><td style="font-size:11.5px"${x.unconf ? ' class="uncl"' : ''}>${x.unconf ? '미확인' + (rest ? ' · ' + esc(rest) : '') : rest ? esc(rest) : '-'}</td></tr>`; }).join('') || '<tr><td colspan="5">근무 기록이 없습니다</td></tr>'}
     ${rows.length ? (() => { const sum = kd => s.shifts.filter(x => kindOf(x) === kd).reduce((a, x) => a + x.paid, 0);
       const ok = payItems(s).every(it => sum(it.k) === it.min);
-      return `<tr class="tot"><th colspan="2">합계 (휴게 제외)</th><td colspan="3" style="text-align:left;white-space:nowrap;font-size:12.5px"><b>${payItems(s).map(it => it.k).filter(k => sum(k)).map(k => `${esc(knOf(k, s))} ${hmTxt(sum(k))}`).join(',&nbsp; ')}</b></td></tr></table>
+      return `<tr class="tot"><th colspan="2">${oldT ? '합계 (휴게 제외)' : '근로시간 합계'}</th><td colspan="3" style="text-align:left;white-space:nowrap;font-size:12.5px"><b>${payItems(s).map(it => it.k).filter(k => sum(k)).map(k => `${esc(knOf(k, s))} ${hmTxt(sum(k))}`).join(',&nbsp; ')}</b></td></tr></table>
       ${check ? '' : '<!--'}<p style="font-size:12px;margin-top:6px;color:${ok ? '#2e7d32' : '#d32f2f'}">${ok ? '✓ 근무 내역의 구분별 합계가 지급 내역의 시간과 같습니다.' : '⚠ 지급 내역의 시간과 근무 내역 합계가 다릅니다. 관리자에게 문의하세요.'}</p>${check ? '' : '-->'}`; })() : '</table>'}`;
 }
 // ===== 임금 명세서 새 양식 (2026-12월분부터): 세부내역 표 = 구분 · 항목 · 계산 · 금액 (지급 / 공제) =====
@@ -3304,7 +3305,7 @@ const insAuto = base => { const t = n => Math.floor(n / 10) * 10; return { pensi
 function slipDetail(s) {
   const it = k => payItems(s).find(x => x.k === k) || { min: 0, w: s.wage, amt: 0 };
   const hrs = x => x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-';
-  const juhuCalc = (s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${hmTxt(Math.min(w.base != null ? w.base : w.minutes, 2400))} ÷ 40시간 × 8시간 × ${won(s.wage)}`).join('<br>') || '-';
+  const juhuCalc = (s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '근로시간'} ${hmTxt(Math.min(w.base != null ? w.base : w.minutes, 2400))} ÷ 40시간 × 8시간 × ${won(s.wage)}`).join('<br>') || '-';
   const evt = it('evt'), cu = (s.cust || []).map(c => ({ n: esc(c.n), c: hrs(it('w:' + c.k)), a: it('w:' + c.k).amt }));   // 이름 정한 시급 종류는 그 이름으로 한 줄씩
   const pay = [
     { n: '기본급', c: hrs(it('base')), a: it('base').amt },
@@ -3332,14 +3333,14 @@ function slipHTML(s, month, label) {
   return `<div class="slip"><h2>( ${+month.slice(5, 7)} 월 ) 임금 명세서</h2>
     ${label ? `<div style="text-align:center;margin:-8px 0 12px">${label}</div>` : ''}
     <div class="meta"><span>직원명: <b>${esc(s.name)}</b> 님</span><span style="margin-left:auto;color:#666;font-size:12.5px">${month.slice(0, 4)}년 ${+month.slice(5, 7)}월분</span></div>
-    <table class="t6"><tr><th>근로일수</th><th>계약시간</th><th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th><th>시급</th></tr>
+    <table class="t6"><tr><th>근로일수</th><th>계약시간</th>${slipIsNew(month) ? '<th>출퇴근시간</th><th>휴게시간</th><th>근로시간</th>' : '<th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th>'}<th>시급</th></tr>
     <tr><td>${s.days}일</td><td style="white-space:nowrap">${(m => m == null ? '-' : '주 ' + fmtH(m))(ctrMin(s, month))}</td><td>${fmtH(s.total)}</td><td>${fmtH(s.brk)}</td><td>${fmtH(s.paid)}</td><td>${won(s.wage)}</td></tr></table>
     ${slipIsNew(month) ? slipDetailHTML(s) : `<h3>지급 내역</h3><table><tr><th>항목</th><th>급여계산</th><th>금액</th></tr>
     ${payItems(s).map(x => `<tr><td>${x.n}</td><td>${x.min ? `${hrsTxt(x.min)} × ${won(x.w)}` : '-'}</td><td>${won(x.amt)}</td></tr>`).join('')}
     <tr><td>주휴수당</td><td style="font-size:12px;text-align:left">${(s.juhuWeeks || []).filter(w => w.ok).map(w => `${mdw(w.week)}주 ${w.basis === 'contract' ? '계약' : '실근무'} ${hmTxt(Math.min(w.base != null ? w.base : w.minutes, 2400))} ÷ 40시간 × 8시간 × ${won(s.wage)}`).join('<br>') || '-'}</td><td>${won(s.juhu || 0)}</td></tr>
     <tr><td>공제</td><td>-</td><td>0원</td></tr>
     <tr class="tot"><th colspan="2">지급액</th><td>${won(totOf(s))}</td></tr></table>`}
-    ${workListHTML(s, false)}
+    ${workListHTML(s, false, false, !slipIsNew(month))}
     ${s.unresolved ? `<p style="color:#d32f2f;margin-top:10px">※ 퇴근누락·근무중 기록 ${s.unresolved}건은 포함되지 않았습니다.</p>` : ''}
     <p style="margin-top:20px;text-align:right;font-size:12.5px;color:#666">발행일: ${ymd(Date.now())}</p>
     <div class="slipft">우 지 커 피 &nbsp;광양용강점</div></div>`;
@@ -3351,7 +3352,7 @@ const saveContact = (id, c) => { try { const all = loadContacts(); all[id] = c; 
 function slipText(s, month, full) {
   const mo = +month.slice(5, 7), url = location.href.split('#')[0].split('?')[0], head = `[우지커피] ${mo}월 급여명세서 - ${s.name}님`;
   if (!full) return `${head}\n급여명세서가 ${s.confirmedAt ? '확정되었습니다' : '준비되었습니다'}.\n아래 링크에서 본인 PIN으로 로그인 → 맨 아래 '확정급여'를 눌러 확인해 주세요.\n(본인 명세서만 보입니다)\n${url}`;
-  const L = [head, '', `근로일수 ${s.days}일 · 총 근로 ${fmtH(s.total)} · 휴게 ${fmtH(s.brk)} · 유급 ${fmtH(s.paid)} · 시급 ${won(s.wage)}원`];
+  const L = [head, '', slipIsNew(month) ? `근로일수 ${s.days}일 · 출퇴근시간 ${fmtH(s.total)} · 휴게시간 ${fmtH(s.brk)} · 근로시간 ${fmtH(s.paid)} · 시급 ${won(s.wage)}` : `근로일수 ${s.days}일 · 총 근로 ${fmtH(s.total)} · 휴게 ${fmtH(s.brk)} · 유급 ${fmtH(s.paid)} · 시급 ${won(s.wage)}원`];
   const m = ctrMin(s, month); if (m != null) L.push(`계약시간 주 ${fmtH(m)}`);
   L.push('');
   if (slipIsNew(month)) {                                                // 새 양식: 세부내역 (지급 · 공제)
@@ -3626,8 +3627,8 @@ function tabBackup() {
     if (months.length > 24) return toast('한 번에 24개월까지 받을 수 있습니다');
     toast('만드는 중...'); await loadWT();              // 구분 칸에 시급 종류 이름
     let X; try { X = await needXLSX(); } catch (e) { return toast(e.message, 3500); }
-    const rec = [['날짜', '요일', '이름', '출근', '퇴근', '근무(분)', '휴게(분)', '유급(분)', '유급 시간', '퇴근 방식', '수정됨', '추가근무', '구분', '기록']];
-    const sum = [['월', '이름', '시급', '근무일수', '총 근무', '휴게', '유급 시간', '유급(분)', '기본급(원)', '추가근무(분)', '추가근무 시급', '추가근무(원)', '교육(분)', '교육 시급', '교육(원)', '행사(분)', '행사 시급', '행사(원)', '추가한 시급 항목', '추가한 시급(원)', '주휴수당(원)', '월 급여(원)', '확정']];
+    const rec = [['날짜', '요일', '이름', '출근', '퇴근', '출퇴근시간(분)', '휴게시간(분)', '근로시간(분)', '근로시간', '퇴근 방식', '수정됨', '추가근무', '구분', '기록']];
+    const sum = [['월', '이름', '시급', '근무일수', '출퇴근시간', '휴게시간', '근로시간', '근로시간(분)', '기본급(원)', '추가근무(분)', '추가근무 시급', '추가근무(원)', '교육(분)', '교육 시급', '교육(원)', '행사(분)', '행사 시급', '행사(원)', '추가한 시급 항목', '추가한 시급(원)', '주휴수당(원)', '월 급여(원)', '확정']];
     for (const mo of months) {
       const r = await run(() => api('/admin/pay?month=' + mo)); if (!r) return;
       const rows = [];
@@ -3740,10 +3741,10 @@ async function staffSales() {
     }).join('');
     const ds = days.filter(d => (SSMON === 'all' || d.slice(0, 7) === SSMON) && !ssSkip().includes(d));
     box.classList.remove('muted');
-    box.innerHTML = `<div class="scroll-x"><table class="sum"><tr><th>직원</th><th>근무시간</th><th>총매출</th><th>매출 평균<br><small style="font-weight:400">(시간당)</small></th></tr>
+    box.innerHTML = `<div class="scroll-x"><table class="sum"><tr><th>직원</th><th>출퇴근시간</th><th>총매출</th><th>매출 평균<br><small style="font-weight:400">(시간당)</small></th></tr>
       ${body || '<tr><td colspan="4" class="muted" style="text-align:left">직원이 없습니다.</td></tr>'}</table></div>
-      <div class="muted" style="font-size:12px;margin-top:8px;line-height:1.6"><b>매출 평균</b> = 근무시간의 총매출 ÷ 근무시간 ÷ 근무인원. 같은 시간에 둘이 일하면 그 시간 매출을 반으로 나눠 각자에게 넣습니다.<br>
-      매출은 매출분석의 시간대별 순매출(${ds.length ? mdw(new Date(ds[0] + 'T00:00:00').getTime()) + ' ~ ' + mdw(new Date(ds[ds.length - 1] + 'T00:00:00').getTime()) : '-'}, 7~23시)이고, 근무시간은 출근~퇴근 기록 그대로입니다(휴게 차감 없음). 매출 자료가 없는 날, 조회가 덜 반영된 시간, 사장님 단독 근무 시간은 빠집니다.</div>`;
+      <div class="muted" style="font-size:12px;margin-top:8px;line-height:1.6"><b>매출 평균</b> = 출퇴근시간의 총매출 ÷ 출퇴근시간 ÷ 근무인원. 같은 시간에 둘이 일하면 그 시간 매출을 반으로 나눠 각자에게 넣습니다.<br>
+      매출은 매출분석의 시간대별 순매출(${ds.length ? mdw(new Date(ds[0] + 'T00:00:00').getTime()) + ' ~ ' + mdw(new Date(ds[ds.length - 1] + 'T00:00:00').getTime()) : '-'}, 7~23시)이고, 출퇴근시간은 기록 그대로입니다(휴게시간을 빼지 않음). 매출 자료가 없는 날, 조회가 덜 반영된 시간, 사장님 단독 근무 시간은 빠집니다.</div>`;
   };
   $('#ssMon').onchange = e => { SSMON = e.target.value; draw(); };
   $('#ssEv').onclick = () => { SSEXC = !SSEXC; draw(); };
@@ -3848,16 +3849,16 @@ async function tabStaff() {
       <label>계약날짜</label><input id="fCd" type="date" value="${esc(s ? (s.contract_date || '') : '')}">
       <label>주 계약시간 (소정근로시간)</label>
       <div class="kline"><span>주</span><input id="fK" type="number" inputmode="decimal" step="0.5" min="0" max="52" placeholder="예: 14" value="${curC ? curC.min / 60 : ''}"><span>시간,</span><input id="fKm" type="month" value="${curM}"><span>부터</span></div>
-      <div class="muted" style="font-size:12px;margin:2px 0 4px">주휴수당은 이 시간으로 판단합니다 (15시간 이상이면 대상, 금액도 이 시간 기준). 비워 두면 실제 근무시간으로 계산합니다.
+      <div class="muted" style="font-size:12px;margin:2px 0 4px">주휴수당은 이 시간으로 판단합니다 (15시간 이상이면 대상, 금액도 이 시간 기준). 비워 두면 실제 근로시간으로 계산합니다.
         ${s && (s.contracts || []).length ? `<br>지금까지: ${s.contracts.map(c => `${+c.month.slice(5)}월~ 주 ${fmtH(c.min)}`).join(' → ')}` : ''}</div>
       <label>색상</label><div class="pal">${PALETTE.map(([n, c]) => `<button type="button" class="pc ${c === col ? 'on' : ''}" data-pc="${c}" style="background:${c};color:${onC(c)}">${n}</button>`).join('')}</div>
       <input id="fC" type="color" value="${col}" style="height:40px;margin-top:6px">
       <label><input id="fB" type="checkbox" style="width:auto" ${!s || s.use_break !== 0 ? 'checked' : ''}> 휴게시간 사용</label>
       <label>휴게시간 적용 시작일</label><input id="fBf" type="date" value="${esc(s ? (s.break_from || '') : brkDef)}">
       <div id="fBm" style="font-size:13.5px;font-weight:700;color:#1d6b3a;margin:6px 0 2px;min-height:18px"></div>
-      <div class="muted" style="font-size:12px;margin:0 0 6px;line-height:1.55">· <b>휴게시간 사용</b> 체크: 출근~퇴근 4시간 이상이면 30분(8시간 이상이면 1시간)을 빼고 급여 계산, 체크 해제: 휴게 없이 근무한 시간 전부를 급여로 계산합니다.<br>
+      <div class="muted" style="font-size:12px;margin:0 0 6px;line-height:1.55">· <b>휴게시간 사용</b> 체크: 출퇴근시간 4시간 이상이면 30분(8시간 이상이면 1시간)을 휴게시간으로 빼고 근로시간으로 급여 계산, 체크 해제: 휴게시간 없이 출퇴근시간 전부를 근로시간으로 계산합니다.<br>
         · 새로 체크하면 <b>이달 1일</b>이 적용 시작일로 자동 입력됩니다. 날짜를 고치거나 직접 적으면 <b>휴게시간 사용</b>이 자동으로 체크됩니다.<br>
-        · <b>적용 시작일</b>부터 휴게시간을 빼고 계산하며, 그 전 근무는 휴게 없이 전부 급여로 계산합니다. 체크한 채 날짜를 비우면 처음부터 적용합니다.<br>
+        · <b>적용 시작일</b>부터 휴게시간을 빼고 계산하며, 그 전 근무는 휴게시간 없이 출퇴근시간 전부를 근로시간으로 계산합니다. 체크한 채 날짜를 비우면 처음부터 적용합니다.<br>
         · 근무기록에 휴게를 직접 적은 날은 적은 값 그대로이고, 이미 확정한 급여명세서는 바뀌지 않습니다.</div>
       <label><input id="fA" type="checkbox" style="width:auto" ${!s || s.active ? 'checked' : ''}> 재직 중</label>`, '저장', () =>
       ({ id: s ? s.id : null, name: $('#fN').value, pin: $('#fP').value, wage: +$('#fW').value, phone: $('#fPh').value.trim(), email: $('#fEm').value.trim(), contract_date: $('#fCd').value, break_from: $('#fBf').value, color: $('#fC').value, active: $('#fA').checked, use_break: $('#fB').checked,
