@@ -25,6 +25,7 @@ label{display:block;font-size:13px;color:var(--sub);margin:8px 0 4px}
 .card{background:var(--card);border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}
 .row{display:flex;gap:8px;align-items:flex-end}.row>*{flex:1}
 .muted{color:var(--sub);font-size:13px}
+.tplmenu{display:flex;gap:6px;flex-wrap:wrap}
 .snrow{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line,#eee)}.snrow.on{background:#fbeef1}
 .sninfo{flex:1;min-width:0}.snname{font-size:17px}.sninfo small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
 .snrow button.snload{flex:none;font-size:12px;padding:5px 9px}
@@ -2595,10 +2596,11 @@ async function renderAdmin() {
   $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : BAKONLY ? '백업' : '관리자'}</h1>${ADMPRAC
       ? `<span class="plbtns">${pnames.map(n => `<button class="sm${n === PLAN ? ' on' : ''}" data-plan="${esc(n)}">${esc(n)}</button>`).join('')}<button class="sm" id="plNew">＋ 새 계획</button></span>` : ''}</div>
       <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${ADMPRAC
-      ? '<button class="sm" id="plSave" style="background:#1f4d34;color:#fff">저장</button><button class="sm" id="plDel">삭제</button><button class="sm pri" id="pracEnd">홈</button>'
+      ? '<button class="sm" id="plSave" style="background:#1f4d34;color:#fff">저장</button><button class="sm" id="plDel">삭제</button><button class="sm pri" id="pracEnd">' + (PLANPAGE ? '홈' : '계획 끝내기') + '</button>'
       : `<a class="homebtn" href="./">🏠 홈</a><button class="sm" id="out">로그아웃</button>`}</span></div>
     ${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">계획마다 <b>직원 구성</b>과 <b>주간근무표</b>가 따로 저장됩니다 (바꾸면 자동 저장). 새 계획은 실제 직원으로 시작하며, 실제 운영에는 반영되지 않습니다.</div>` : ''}
     ${BAKONLY ? '' : `<div class="tabs admintabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>`}<div id="body"></div></div>`;
+  if (BAKONLY && EMBED) { const t = document.querySelector('#app .top'); if (t) t.remove(); }   // 자료 화면 안: 위 제목·홈 줄 없이
   if ($('#out')) $('#out').onclick = logout;
   if ($('#pracEnd')) $('#pracEnd').onclick = endAdminPractice;
   if ($('#plSave')) $('#plSave').onclick = async () => { PLAN_CHG = true; if (await flushPlan()) toast(`「${PLAN}」 계획을 저장했습니다`); };
@@ -2734,7 +2736,7 @@ async function tabTpl() {
   {                                                  // 퇴사한 직원(재직 아님) 칸은 근무표를 열 때마다 지움
     const act = new Set(STAFF.filter(s => s.active && !s.deleted).map(s => +s.id)); let cut = 0;
     for (const k in TPL) { const v = TPL[k].filter(x => x === 'O' || act.has(+x)); cut += TPL[k].length - v.length; if (v.length) TPL[k] = v; else delete TPL[k]; }
-    if (cut) { if (ADMPRAC) dirty(); else TPL_DIRTY = true; setTimeout(() => toast('퇴사한 직원의 근무 칸을 근무표에서 지웠습니다. [저장]을 눌러 주세요', 4000), 300); }
+    if (cut && ADMPRAC) { dirty(); setTimeout(() => toast('퇴사한 직원의 근무 칸을 근무표에서 지웠습니다', 4000), 300); }   // 실제 화면은 보기만 (적용할 때 저장됨)
   }
   const active = STAFF.filter(s => s.active);
   const H0 = Math.min(...CFG.OPEN.map(x => x[0])), H1 = Math.max(TPL_END, ...CFG.OPEN.map(x => x[1]));
@@ -2747,18 +2749,19 @@ async function tabTpl() {
   $('#body').innerHTML = `<div class="card">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <b style="font-size:16px">주간 근무표</b>
-        <span class="muted" id="tStat">${TPL_DIRTY || (ADMPRAC && PLAN_CHG) ? '<b style="color:var(--bad)">저장 안 됨</b>' : '저장됨'}</span>
+        ${ADMPRAC ? `<span class="muted" id="tStat">${TPL_DIRTY || PLAN_CHG ? '<b style="color:var(--bad)">저장 안 됨</b>' : '저장됨'}</span>` : '<span class="muted">지금 쓰는 근무표</span>'}
         <span style="flex:1"></span>
-        ${ADMPRAC ? '' : '<button class="sm" id="tLoad">불러오기</button><button class="sm" id="tSave">저장</button><button class="sm pri" id="tApply">적용</button>'}</div>
-      <div class="muted hs" style="font-size:12px;margin:6px 0 0">30분 위치:<button data-s="F">앞 30분</button><button data-s="B">뒤 30분</button><br>
+        <span class="tplmenu">${ADMPRAC ? '' : '<button class="sm" id="tPlan">🗓 계획</button>'}<button class="sm" id="tPSave">💾 계획 저장</button><button class="sm pri" id="tApply">적용</button></span></div>
+      ${ADMPRAC ? '' : '<div class="muted" style="font-size:12.5px;margin:6px 0 0">근무표를 바꾸려면 <b>[계획]</b>에서 실제에 영향 없이 짜 보고 <b>[계획 저장]</b> 후 <b>[적용]</b>하세요. 이 화면은 보기만 합니다.</div>'}
+      <div class="muted hs" style="font-size:12px;margin:6px 0 0${ADMPRAC ? '' : ';display:none'}">30분 위치:<button data-s="F">앞 30분</button><button data-s="B">뒤 30분</button><br>
         <span id="hsHint"></span></div>
-      <div class="pal" id="pal">
+      <div class="pal" id="pal"${ADMPRAC ? '' : ' style="display:none"'}>
         ${['O'].concat(active.map(s => s.id)).sort(byRank).map(x => { const s = STAFF.find(s => s.id === x);
           return x === 'O' ? '<button data-b="O" style="background:#cfc8e8;color:#3b315e">Owner</button>' : `<button data-b="${s.id}" style="background:${s.color};color:${onC(s.color)}">${esc(s.name)}</button>`; }).join('')}
       </div>
-      ${active.length ? '' : '<div class="warnlist">' + (ADMPRAC ? '위의 [직원] 버튼에서 이 계획의 직원을 먼저 등록하세요.' : '직원 탭에서 직원을 먼저 등록하세요.') + '</div>'}
+      ${active.length || !ADMPRAC ? '' : '<div class="warnlist">위의 [직원] 버튼에서 이 계획의 직원을 먼저 등록하세요.</div>'}
       <div class="tgrid" id="tg">${g}</div>
-      <div style="text-align:right;margin-top:8px"><button class="sm" id="tClear">직원 근무 모두 지우기 (Owner 표시는 유지)</button></div>
+      ${ADMPRAC ? '<div style="text-align:right;margin-top:8px"><button class="sm" id="tClear">직원 근무 모두 지우기 (Owner 표시는 유지)</button></div>' : ''}
     </div>
     <div class="card"><b>근무자별 주간 근로시간</b><div class="scroll-x" id="tsum"></div>
       <div class="muted" style="margin-top:8px" id="tnote"></div></div>`;
@@ -2767,11 +2770,11 @@ async function tabTpl() {
   document.querySelector('.hs').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; SIDE = b.dataset.s; markSide(); };
   markBrush();
   $('#pal').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; BRUSH = b.dataset.b === BRUSH ? null : b.dataset.b; markBrush(); };
-  bindPaint();
-  if ($('#tLoad')) $('#tLoad').onclick = loadTplFromPlan;
-  if ($('#tSave')) $('#tSave').onclick = saveTpl;
-  if ($('#tApply')) $('#tApply').onclick = applyTpl;
-  $('#tClear').onclick = async () => {
+  if (ADMPRAC) bindPaint();                          // 실제 화면은 보기만
+  if ($('#tPlan')) $('#tPlan').onclick = goPlan;
+  $('#tPSave').onclick = planSaveBtn;
+  $('#tApply').onclick = applyPlan;
+  if ($('#tClear')) $('#tClear').onclick = async () => {
     if (!await modal('<h3>근무표 지우기</h3>Owner 표시는 두고 직원 근무만 지웁니다.', '지우기')) return;
     for (const k in TPL) { const v = TPL[k].filter(x => x === 'O'); if (v.length) TPL[k] = v; else delete TPL[k]; }
     dirty(); tabTpl();
@@ -2918,6 +2921,56 @@ function drawSummary() {
     + '휴게시간: 근무 중 4시간마다 30분을 줍니다 (출퇴근시간 4시간 이상이면 30분, 8시간 이상이면 1시간 차감, 추가근무 기록은 휴게시간 없음). 주휴수당은 직원의 <b>주 계약시간</b>이 15시간 이상일 때 발생하며 금액도 계약시간 기준입니다 (계약시간이 없는 직원은 표의 근로시간 기준).</div>';
 }
 // 연습으로 만들어 서버에 저장해 둔 계획들 중에서 주간근무표만 골라 실제 근무표 편집판으로 불러옴 (저장을 눌러야 실제에 반영)
+// ===== 주간근무표: 계획 · 계획 저장 · 적용 =====
+// 계획: 실제에 영향 없는 연습 화면(계획마다 직원 구성·주간근무표)으로 들어감 / 계획 저장: 그 계획을 서버에 저장 / 적용: 저장된 계획을 실제 근무표로 저장하고 주간표 예정까지 만듦
+async function goPlan() {
+  if (ADMPRAC) return;
+  await startPlanning();
+  if (ADMPRAC) toast(`「${PLAN}」 계획입니다. 실제 근무표에는 영향이 없습니다`, 3500);
+}
+async function planSaveBtn() {
+  if (!ADMPRAC) {                                   // 실제 화면: 지금 근무표·직원으로 새 계획을 만들어 저장
+    const names = (await plansList().catch(() => [])).map(x => x.name); let i = names.length + 1; while (names.includes('계획' + i)) i++;
+    const n = await modal(`<h3>계획 저장</h3>지금 쓰는 근무표와 직원으로 새 계획을 만들어 저장합니다. 저장한 뒤 계획 화면에서 고쳐 보세요.
+      <label>계획 이름</label><input id="psN" maxlength="30" value="계획${i}">`, '저장', () => {
+        const v = $('#psN').value.trim(); if (!v) { toast('계획 이름을 넣으세요'); return false; }
+        if (names.includes(v)) { toast('이미 있는 이름입니다'); return false; } return v; });
+    if (!n) return;
+    toast('계획을 저장하는 중...');
+    if (await newPlan(n, 'real')) toast(`「${n}」 계획을 저장했습니다`);
+    return;
+  }
+  PLAN_CHG = true;
+  if (await flushPlan()) toast(`「${PLAN}」 계획을 저장했습니다`);
+}
+async function applyPlan() {
+  if (ADMPRAC && !await flushPlan() && !confirm('지금 계획을 서버에 저장하지 못했습니다. 마지막으로 저장된 내용으로 적용할까요?')) return;
+  let list; try { list = await plansList(); } catch (e) { return toast(e.message, 3500); }
+  if (!list.length) return toast('저장된 계획이 없습니다. [계획]에서 근무표를 짜고 [계획 저장]을 누르세요', 4000);
+  const pre = ADMPRAC ? PLAN : (list[0] || {}).name;
+  const v = await modal(`<h3>계획 적용</h3>
+    <label>적용할 계획</label><select id="apP">${list.map(x => `<option value="${esc(x.name)}"${x.name === pre ? ' selected' : ''}>${esc(x.name)} · 저장 ${mdw(x.at)} ${hhmm(x.at)}</option>`).join('')}</select>
+    <label>시작 주 (그 주 월요일부터)</label><input type="date" id="aD" value="${ymd(monday(Date.now()))}">
+    <label>기간</label><select id="aW"><option value="1">1주</option><option value="2">2주</option><option value="4" selected>4주</option><option value="8">8주</option></select>
+    <div class="warnlist">고른 계획의 주간근무표가 <b>실제 근무표</b>가 되고, 선택한 주의 <b>기존 예정 스케줄은 모두 지워진 뒤</b> 근무표대로 다시 만들어집니다.<br><span class="muted">실제 출퇴근 기록·급여·직원 정보는 바뀌지 않습니다. 계획에만 있는 연습 직원의 칸은 빠집니다.</span></div>`,
+    '적용', () => { const d = $('#aD').value; if (!d) { toast('시작 주를 고르세요'); return false; }
+      return { name: $('#apP').value, from: monday(new Date(d + 'T00:00')), weeks: +$('#aW').value }; });
+  if (!v) return;
+  toast('적용하는 중...', 6000);
+  let grid = {}, miss = 0, r;
+  try {
+    const d = await realApi('/admin/plan?name=' + encodeURIComponent(v.name));
+    try { const t = (d.settings || []).find(x => x.k === 'template'); grid = t ? (JSON.parse(t.v).grid || {}) : {}; } catch (e) { }
+    const real = await realApi('/admin/staff'), ok = new Set(real.filter(s => s.active && !s.deleted).map(s => s.id)), out = {};
+    for (const k in grid) { const a = (grid[k] || []).filter(x => x === 'O' || ok.has(x)); miss += grid[k].length - a.length; if (a.length) out[k] = a; }
+    if (!Object.keys(out).length) return toast(`「${v.name}」 계획의 주간근무표가 비어 있습니다`, 3500);
+    r = await realApi('/admin/template', { grid: out, apply: { from: v.from, weeks: v.weeks } });
+  } catch (e) { return toast(e.message, 4000); }
+  if (ADMPRAC) { ADMPRAC = false; PLAN = ''; setPractice(false); PIN = ''; try { ME = await api('/login'); } catch (e) { location.href = './'; return; } }
+  TPL = null; TPL_DIRTY = false; clearWeekCache();
+  toast(`「${v.name}」 계획을 적용했습니다: ${r.weeks}주에 스케줄 ${r.count}개${miss ? ` (실제에 없는 연습 직원 ${miss}칸 제외)` : ''}`, 5000);
+  WEEK = monday(v.from); MODE = 'plan'; TAB = 'grid'; renderAdmin();
+}
 async function loadTplFromPlan() {
   let list; try { list = await plansList(); } catch (e) { return toast(e.message, 3500); }
   if (!list.length) return toast('저장된 연습 근무표가 없습니다. 연습에서 [저장]한 계획이 여기에 나옵니다', 3500);
@@ -3761,6 +3814,7 @@ const stamp = () => { const d = new Date(); return ymd(d).replace(/-/g, '') + '_
 const hm2 = m => `${Math.floor(m / 60)}:${pad(Math.round(m % 60))}`;   // 엑셀용 7:30
 // ===== 백업: 구글 드라이브 '백업' 폴더 + 이 기기 다운로드 폴더 (드라이브에는 최근 5개) =====
 function viewName() { try { return localStorage.getItem('oozyView') || ''; } catch (e) { return ''; } }
+const EMBED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();   // 자료 화면 안에 들어가 있음
 let SNAPS = [];
 const SNAP_KIND = { auto: '불러오기 전 자동 백업', file: '기기 파일에서 넣음' };
 const snapWhen = t => { const d = new Date(t); return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -3788,7 +3842,7 @@ async function snapView(name) {
   toast(name + ' 자료를 여는 중...', 6000);
   const r = await run(() => api('/backup/view', { name })); if (!r) return;
   try { localStorage.setItem('oozyView', name); } catch (e) { }
-  location.href = './';                               // 홈: 용강점 옆에 백업 이름이 크게 보임
+  (EMBED ? window.top : window).location.href = './'; // 홈: 용강점 옆에 백업 이름이 크게 보임
 }
 async function snapRestore(name) {                   // 백업자료 불러오기: 지금 자료를 먼저 새 백업으로 남기고 덮어씀
   const ok = await modal(`<h3>${esc(name)} 불러오기</h3>
