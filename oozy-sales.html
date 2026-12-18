@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.5">
+<meta name="app-version" content="2026-12-19.6">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -365,7 +365,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.5';
+const APP_VERSION = '2026-12-19.6';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -470,6 +470,7 @@ const sDow = d => WKN[new Date(d+'T00:00:00').getDay()];
 const sLab = d => d.slice(5,7)+'/'+d.slice(8,10)+'('+sDow(d)+')'+(SALES_PART[d]?'*':'');
 const sK = n => (n/1000).toFixed(1);
 const kWon = k => k==null ? '-' : (+k).toFixed(1)+'천원';   // 그래프 값(천원) 그대로 표시 (예: 15.5천원 = 15,500원)
+const Y1_MAX = 120;                                   // 1번 그래프 세로축 고정 (천원)
 const Y2_MAX = 180;                                   // 2번 그래프 세로축 고정 (천원)
 /* 요일별 — 월요일을 한 주의 시작으로 본다 */
 const WD_LAB = ['월','화','수','목','금','토','일'];
@@ -580,7 +581,7 @@ function vSales(){
     </select>
     <span class="hint" style="margin:0">${days.length}일 · 순매출 합계 ${won(sum)}원 · 하루 평균 ${won(days.length?sum/days.length:0)}원</span>
   </div>
-  <div class="card"><h2>1. ${sMonLabel(mon)} 요일별 평균 매출 <span class="hint" style="display:inline">천원 · 시간대별</span></h2>
+  <div class="card"><h2>1. ${sMonLabel(mon)} 요일별 평균 매출 <span class="hint" style="display:inline">천원 · 시간대별 · 세로축 120 고정</span></h2>
     <div class="chips no-print" id="slWd" style="margin:8px 0 4px"></div>
     <p class="hint" id="slWdT" style="margin:0 0 8px"></p>
     <div style="position:relative;height:240px"><canvas id="slC1"></canvas></div></div>
@@ -711,10 +712,14 @@ function drawSales(){
   const segs = [];
   sHourAvg(days1).forEach((v,i)=>{ if(v==null) return;
     const h = SALES_HOURS[i], k = v/1000;
-    segs.push(seg(h, k, '#2a78d6', LINE_W, h+'시~'+(h+1)+'시'));
+    const s1 = seg(h, Math.min(k, Y1_MAX), '#2a78d6', LINE_W, h+'시~'+(h+1)+'시');
+    s1.borderWidth = Math.max(1, +(LINE_W*k/BASE_K).toFixed(2)); s1.realK = k;   // 120천원 넘으면 맨 위에 그리고, 금액은 실제 값으로
+    segs.push(s1);
   });
-  mk('slC1',{type:'line',data:{datasets:segs},options:hourOpts({displayColors:false,
-      callbacks:{title:it=>it[0].dataset.label, label:c=>kWon(c.parsed.y)}})});
+  const o1 = hourOpts({displayColors:false,
+      callbacks:{title:it=>it[0].dataset.label, label:c=>kWon(c.dataset.realK)+(c.dataset.realK>Y1_MAX?' (축 위로 넘침)':'')}});
+  o1.scales.y.min = 0; o1.scales.y.max = Y1_MAX; o1.scales.y.ticks.stepSize = 20;
+  mk('slC1',{type:'line',data:{datasets:segs},options:o1});
   const shown = days.filter(sOn);
   salesDayBtns(days);
   const segs2 = [];
