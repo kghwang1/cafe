@@ -27,6 +27,7 @@ label{display:block;font-size:13px;color:var(--sub);margin:8px 0 4px}
 .muted{color:var(--sub);font-size:13px}
 .snrow{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line,#eee)}.snrow.on{background:#fbeef1}
 .sninfo{flex:1;min-width:0}.snname{font-size:17px}.sninfo small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
+.snrow button.snload{flex:none;font-size:12px;padding:5px 9px}
 .sntag{font-size:11px;background:#6e2233;color:#ffe066;border-radius:99px;padding:1px 8px;vertical-align:2px}
 .snview{display:flex;align-items:center;gap:8px;background:#6e2233;color:#ffe066;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:14px}.snview span{flex:1}
 .snfile{display:block;text-align:center;margin-top:10px;font-size:13px;color:var(--sub);text-decoration:underline;cursor:pointer}
@@ -3771,8 +3772,7 @@ function snapHTML() {
     ${v ? `<div class="snview"><span>지금 <b>${esc(v)}</b> 자료를 보는 중입니다 (고칠 수 없음)</span><button class="sm" id="snEnd">보기 끝내기</button></div>` : ''}
     <button class="pri" id="snMake" style="width:100%;padding:13px;font-size:16px">💾 지금 자료 백업하기</button>
     <div id="snapBox" style="margin-top:10px"><div class="muted">드라이브 백업 목록을 불러오는 중...</div></div>
-    <button id="snLoad" style="width:100%;margin-top:10px;padding:12px;font-size:15px">📥 백업자료 불러오기 <small style="font-weight:400">(지금 자료를 덮어씀)</small></button>
-    <label class="snfile">📎 이 기기에 있는 백업 파일을 드라이브 백업에 넣기<input type="file" accept=".json,application/json" id="snFile" hidden></label></div>`;
+    <button id="snPick" style="width:100%;margin-top:10px;padding:13px;font-size:16px;font-weight:700">👁 백업자료 보기 <small style="font-weight:400">(지금 자료는 그대로)</small></button></div>`;
 }
 async function snapList() {
   const box = $('#snapBox'); if (!box) return;
@@ -3780,15 +3780,26 @@ async function snapList() {
   SNAPS = j.list || []; const v = viewName();
   box.innerHTML = SNAPS.length ? SNAPS.map(x => `<div class="snrow${x.name === v ? ' on' : ''}"><div class="sninfo"><b class="snname">${esc(x.name)}</b>${x.name === v ? ' <span class="sntag">보는 중</span>' : ''}
       <small>${snapWhen(x.data_at || x.at)} · 직원 ${(x.counts || {}).staff ?? '-'}명 · 출퇴근 ${(x.counts || {}).punch ?? '-'}건${SNAP_KIND[x.kind] ? ' · ' + SNAP_KIND[x.kind] : ''}${x.note && x.kind === 'auto' ? '<br>' + esc(x.note) : ''}</small></div>
-      <button class="sm" data-snview="${esc(x.name)}">보기</button></div>`).join('')
+      <button class="sm snload" data-snload="${esc(x.name)}">불러오기</button></div>`).join('')
     : '<div class="muted">드라이브 \'백업\' 폴더에 백업이 아직 없습니다.</div>';
-  box.querySelectorAll('[data-snview]').forEach(b => b.onclick = () => snapView(b.dataset.snview));
+  box.querySelectorAll('[data-snload]').forEach(b => b.onclick = () => snapRestore(b.dataset.snload));
 }
 async function snapView(name) {
   toast(name + ' 자료를 여는 중...', 6000);
   const r = await run(() => api('/backup/view', { name })); if (!r) return;
   try { localStorage.setItem('oozyView', name); } catch (e) { }
   location.href = './';                               // 홈: 용강점 옆에 백업 이름이 크게 보임
+}
+async function snapRestore(name) {                   // 백업자료 불러오기: 지금 자료를 먼저 새 백업으로 남기고 덮어씀
+  const ok = await modal(`<h3>${esc(name)} 불러오기</h3>
+    <div style="font-size:14px">지금 자료를 <b>${esc(name)}</b> 자료로 <b>덮어씁니다.</b><br>덮어쓰기 전에 <b>지금 자료를 먼저 새 백업으로</b> 드라이브 '백업' 폴더와 이 기기 다운로드 폴더에 저장하므로 나중에 다시 불러올 수 있습니다.</div>`, '덮어쓰기');
+  if (!ok) return;
+  toast('지금 자료를 백업하고 불러오는 중...', 15000);
+  const r = await run(() => api('/backup/restore', { name })); if (!r) return;
+  snapDl(r.saved, r.data);
+  await modal(`<h3>불러오기 완료</h3><div>· 지금 자료는 <b>${esc(r.saved)}</b>(으)로 먼저 저장했습니다 (드라이브 '백업' 폴더 · 이 기기 다운로드 폴더).<br>· 자료를 <b>${esc(name)}</b> 내용으로 바꿨습니다.${r.removed && r.removed.length ? `<br><span class="muted">5개가 넘어 드라이브에서 휴지통으로 옮김: ${r.removed.map(esc).join(', ')}</span>` : ''}</div>`, '확인', null, '');
+  if (viewName()) { try { localStorage.removeItem('oozyView'); } catch (e) { } }
+  location.reload();
 }
 function snapEnd() { try { localStorage.removeItem('oozyView'); } catch (e) { } location.reload(); }
 function snapBind() {
@@ -3802,28 +3813,14 @@ function snapBind() {
     await modal(`<h3>${esc(r.name)} 백업 완료</h3><div>· 구글 드라이브 '백업' 폴더: <b>${esc(r.name)}.json</b><br>· 이 기기 다운로드 폴더: <b>${esc(r.name)}.json</b>${r.removed && r.removed.length ? `<br><span class="muted">5개가 넘어 드라이브에서 휴지통으로 옮김: ${r.removed.map(esc).join(', ')}</span>` : ''}</div>`, '확인', null, '');
     snapList();
   };
-  $('#snLoad').onclick = async () => {
-    if (!SNAPS.length) return toast('불러올 백업이 없습니다');
-    const pick = await modal(`<h3>백업자료 불러오기</h3>
-      <div style="font-size:14px;margin-bottom:8px">고른 백업자료로 <b>지금 자료를 덮어씁니다.</b><br>덮어쓰기 전에 <b>지금 자료를 먼저 새 백업으로</b> 드라이브 '백업' 폴더와 이 기기 다운로드 폴더에 저장합니다.</div>
-      <div class="snpick">${SNAPS.map((x, i) => `<label><input type="radio" name="snp" value="${esc(x.name)}"${i ? '' : ' checked'}><span><b>${esc(x.name)}</b><small>${snapWhen(x.data_at || x.at)} · 출퇴근 ${(x.counts || {}).punch ?? '-'}건</small></span></label>`).join('')}</div>`,
-      '이 백업으로 덮어쓰기', () => { const c = document.querySelector('input[name="snp"]:checked'); return c ? c.value : false; });
-    if (!pick) return;
-    const ok = await modal(`<h3>정말 덮어쓸까요?</h3><div>지금 자료를 <b>${esc(pick)}</b> 자료로 바꿉니다.<br>지금 자료는 새 백업으로 먼저 저장되므로 나중에 다시 불러올 수 있습니다.</div>`, '덮어쓰기');
-    if (!ok) return;
-    toast('지금 자료를 백업하고 불러오는 중...', 15000);
-    const r = await run(() => api('/backup/restore', { name: pick })); if (!r) return;
-    snapDl(r.saved, r.data);
-    await modal(`<h3>불러오기 완료</h3><div>· 지금 자료는 <b>${esc(r.saved)}</b>(으)로 먼저 저장했습니다 (드라이브 '백업' 폴더 · 이 기기 다운로드 폴더).<br>· 자료를 <b>${esc(pick)}</b> 내용으로 바꿨습니다.${r.removed && r.removed.length ? `<br><span class="muted">5개가 넘어 드라이브에서 휴지통으로 옮김: ${r.removed.map(esc).join(', ')}</span>` : ''}</div>`, '확인', null, '');
-    if (viewName()) { try { localStorage.removeItem('oozyView'); } catch (e) { } }
-    location.reload();
-  };
-  $('#snFile').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    let data; try { data = JSON.parse(await f.text()); } catch (er) { return toast('백업 파일(.json)을 읽지 못했습니다', 3500); }
-    toast('드라이브에 넣는 중...', 8000);
-    const r = await run(() => api('/backup/upload', { data, file: f.name })); if (!r) return;
-    toast(`${r.name}(으)로 드라이브 '백업' 폴더에 넣었습니다`, 3500); snapList();
+  $('#snPick').onclick = async () => {                // 백업자료 보기: 고른 백업을 읽기만 (지금 자료는 바뀌지 않음)
+    if (!SNAPS.length) return toast('볼 백업이 없습니다');
+    const v = viewName();
+    const pick = await modal(`<h3>백업자료 보기</h3>
+      <div style="font-size:14px;margin-bottom:8px">고른 백업 자료를 <b>보기만</b> 합니다. 지금 자료는 바뀌지 않습니다.<br>보는 동안 홈의 용강점 옆에 백업 이름이 크게 표시되고, 고칠 수는 없습니다.</div>
+      <div class="snpick">${SNAPS.map((x, i) => `<label><input type="radio" name="snp" value="${esc(x.name)}"${(v ? x.name === v : !i) ? ' checked' : ''}><span><b>${esc(x.name)}</b><small>${snapWhen(x.data_at || x.at)} · 직원 ${(x.counts || {}).staff ?? '-'}명 · 출퇴근 ${(x.counts || {}).punch ?? '-'}건</small></span></label>`).join('')}</div>`,
+      '이 백업 보기', () => { const c = document.querySelector('input[name="snp"]:checked'); return c ? c.value : false; });
+    if (pick) snapView(pick);
   };
 }
 function tabBackup() {
