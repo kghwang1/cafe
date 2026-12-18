@@ -133,6 +133,29 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
 .mimgs img{display:block;width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px}
 .mimgs figcaption{font-size:12px;color:var(--muted);line-height:1.2;margin-top:2px}
 .body::after,.detail::after{content:"";display:block;clear:both}
+
+/* ── 윗부분: 분석 화면과 같은 모양 (초록 바탕 · 🏠홈 · 제목 · 탭 부메뉴) ── */
+header{background:#2f5d50!important;box-shadow:none!important;padding:14px 16px 0!important;color:#fff}
+header .top{margin:0!important;gap:12px!important;flex-wrap:wrap}
+header .homebtn{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:0!important;padding:5px 11px!important;border-radius:99px!important;
+  background:rgba(255,255,255,.18)!important;color:#fff!important;text-decoration:none;font-size:13px!important;font-weight:600;white-space:nowrap}
+header .brand{flex:1;font-size:19px!important;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+header .brand b{display:none!important}
+header .brand span{color:#fff!important;display:inline!important}
+header .sz{background:rgba(255,255,255,.18)!important;color:#fff!important;border:0!important;border-radius:7px!important;
+  font-size:13px!important;font-weight:700;padding:5px 10px!important;min-width:0!important;min-height:0!important}
+header .tabs{order:9;flex:1 1 100%;display:flex;gap:2px!important;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+header .tabs::-webkit-scrollbar{display:none}
+header .tab{flex:none!important;background:transparent!important;border:0!important;color:#fff!important;opacity:.72;
+  padding:9px 15px!important;font-size:13.5px!important;font-weight:600;border-radius:8px 8px 0 0!important;min-height:0!important;white-space:nowrap;cursor:pointer}
+header .tab:hover{opacity:1;background:rgba(255,255,255,.1)!important}
+header .tab.on{opacity:1;background:var(--paper)!important;color:#2f5d50!important}
+:root[data-theme="dark"] header .tab.on{color:var(--ink)!important}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) header .tab.on{color:var(--ink)!important}}
+@media (max-width:440px){header .homebtn{padding:5px 8px!important}header .homebtn .ht{display:none}header .brand{font-size:18px!important}
+  header .top{gap:8px!important}header .tab{padding:9px 11px!important}}
+header .searchwrap{margin-top:10px}
+header #q{background:rgba(0,0,0,.2)!important}
 </style>
 </head>
 <body>
@@ -144,11 +167,6 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
   <div class="top">
     <a class="homebtn" href="./" aria-label="홈으로">🏠<span class="ht"> 홈</span></a>
     <div class="brand"><b>OOZY </b><span>레시피찾기</span></div>
-    <div class="tabs" id="tabs">
-      <button class="tab" data-m="search">초성</button>
-      <button class="tab" data-m="cat">항목</button>
-      <button class="tab" data-m="all">전체</button>
-    </div>
     <button class="sz" id="dn" aria-label="글씨 작게">가−</button>
     <button class="sz" id="up" aria-label="글씨 크게">가+</button>
   </div>
@@ -157,6 +175,12 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
       placeholder="초성 입력 (예: ㅇㅁㄹㅋ)" aria-label="메뉴 검색">
     <button id="clear" aria-label="지우기">×</button>
   </div>
+
+  <div class="tabs" id="tabs">
+      <button class="tab" data-m="search">초성</button>
+      <button class="tab" data-m="cat">항목</button>
+      <button class="tab" data-m="all">전체</button>
+    </div>
 </header>
 <main>
   <div id="catgrid" class="grid"></div>
@@ -722,7 +746,7 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
 
 <script>
 (function(){
-  const APP_VERSION = '2026-10-26.2';
+  const APP_VERSION = '2026-12-19.1';
   // ---------- 새 버전 확인 ----------
   let latest = null;
   async function checkUpdate() {

@@ -54,6 +54,22 @@ button.warn{background:var(--warn);color:#fff}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
 .tabs button{white-space:nowrap}.tabs button.on{background:var(--brand);color:#fff}
 .admintabs button{font-size:14.4px;padding:9px 12.6px}
+/* 윗부분: 분석 화면과 같은 모양 (초록 바탕 · 🏠홈 · 제목 · 탭 부메뉴) */
+.ghd{background:#2f5d50;color:#fff;padding:14px 0 0}
+.ghd .gin{max-width:900px;margin:0 auto;padding:0 16px}
+.ghd .ttl{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px}
+.ghd.hastab .ttl{padding-bottom:10px}
+.ghd h1{font-size:19px;margin:0;font-weight:700;letter-spacing:-.02em;flex:1 1 auto;min-width:0;white-space:nowrap}
+.ghd .homeln{display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.18);border-radius:99px;padding:5px 11px;white-space:nowrap;flex:none}
+.ghd .hbtn{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.ghd .hbtn button.sm:not([style]),.ghd .plbtns button.sm:not(.on){background:rgba(255,255,255,.18);color:#fff}
+.ghd .hbtn button.sm.pri{background:#fff;color:#2f5d50;font-weight:700}
+.ghd .plhead{flex:1 1 auto}
+.gtabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}.gtabs::-webkit-scrollbar{display:none}
+.gtabs button{background:transparent;color:#fff;opacity:.72;border:0;padding:9px 15px;font-size:13.5px;font-weight:600;border-radius:8px 8px 0 0;white-space:nowrap}
+.gtabs button:hover{opacity:1;background:rgba(255,255,255,.1)}
+.gtabs button.on{opacity:1;background:var(--bg);color:#2f5d50}
+@media (max-width:440px){.ghd .homeln{padding:5px 8px}.ghd .homeln .ht{display:none}.ghd h1{font-size:18px}.ghd .ttl{gap:8px}.gtabs button{padding:9px 11px}}
 /* 로그인 */
 .login{max-width:320px;margin:8vh auto;text-align:center}
 .dots{display:flex;justify-content:center;gap:10px;margin:18px 0 22px;min-height:18px}
@@ -2336,8 +2352,7 @@ async function renderStaff() {
   const wk = api('/week?from=' + WEEK); wk.catch(() => {});        // 주간표를 동시에 요청
   const st = await run(() => api('/status')); if (!st) return;
   const open = st.open, missing = st.recent.filter(p => p.status === 'missing');
-  $('#app').innerHTML = `<div class="wrap">
-    <div class="top"><h1>${esc(ME.name)}님</h1><span style="display:flex;gap:6px"><a class="homebtn" href="./">🏠 홈</a><button class="sm" id="out">로그아웃</button></span></div>
+  $('#app').innerHTML = `<header class="ghd"><div class="gin"><div class="ttl"><a class="homeln" href="./" aria-label="홈으로">🏠<span class="ht"> 홈</span></a><h1>${esc(ME.name)}님</h1><span class="hbtn"><button class="sm" id="out">로그아웃</button></span></div></div></header><div class="wrap">
     <!-- 상단 상태 카드(출근하기·퇴근 버튼)는 없앰 -->
     ${missing.length ? `<div class="card" style="border:2px solid var(--bad)"><b style="color:var(--bad)">퇴근을 안 찍은 기록이 있습니다</b>
       <div class="list">${missing.map(p => `<div><span>${mdw(p.start)} ${hhmm(p.start)}~ ?</span><button class="sm pri" data-rq="${p.id}">퇴근시간 요청</button></div>`).join('')}</div></div>` : ''}
@@ -2593,14 +2608,14 @@ async function renderAdmin() {
     : [['tpl', tplTabLabel()], ['punch', '확인/수정'], ['grid', '근무확인'], ['pay', '급여'], ['staff', '직원']];   // 수정요청 탭은 없앰, 백업은 자료 메뉴로 옮김
   if (!tabs.some(([k]) => k === TAB)) TAB = tabs[0][0];
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
-  $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : BAKONLY ? '백업' : '관리자'}</h1>${ADMPRAC
+  $('#app').innerHTML = `<header class="ghd${BAKONLY ? '' : ' hastab'}"><div class="gin"><div class="ttl">${ADMPRAC ? '' : '<a class="homeln" href="./" aria-label="홈으로">🏠<span class="ht"> 홈</span></a>'}<div class="plhead"><h1>${ADMPRAC ? '계획수립' : BAKONLY ? '백업' : '관리자'}</h1>${ADMPRAC
       ? `<span class="plbtns">${pnames.map(n => `<button class="sm${n === PLAN ? ' on' : ''}" data-plan="${esc(n)}">${esc(n)}</button>`).join('')}<button class="sm" id="plNew">＋ 새 계획</button></span>` : ''}</div>
-      <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${ADMPRAC
+      <span class="hbtn">${ADMPRAC
       ? '<button class="sm" id="plSave" style="background:#1f4d34;color:#fff">저장</button><button class="sm" id="plDel">삭제</button><button class="sm pri" id="pracEnd">' + (PLANPAGE ? '홈' : '계획 끝내기') + '</button>'
-      : `<a class="homebtn" href="./">🏠 홈</a><button class="sm" id="out">로그아웃</button>`}</span></div>
-    ${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">계획마다 <b>직원 구성</b>과 <b>주간근무표</b>가 따로 저장됩니다 (바꾸면 자동 저장). 새 계획은 실제 직원으로 시작하며, 실제 운영에는 반영되지 않습니다.</div>` : ''}
-    ${BAKONLY ? '' : `<div class="tabs admintabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>`}<div id="body"></div></div>`;
-  if (BAKONLY && EMBED) { const t = document.querySelector('#app .top'); if (t) t.remove(); }   // 자료 화면 안: 위 제목·홈 줄 없이
+      : `<button class="sm" id="out">로그아웃</button>`}</span></div>
+    ${BAKONLY ? '' : `<nav class="gtabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>`}</div></header>
+    <div class="wrap">${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">계획마다 <b>직원 구성</b>과 <b>주간근무표</b>가 따로 저장됩니다 (바꾸면 자동 저장). 새 계획은 실제 직원으로 시작하며, 실제 운영에는 반영되지 않습니다.</div>` : ''}<div id="body"></div></div>`;
+  if (BAKONLY && EMBED) { const t = document.querySelector('#app .ghd'); if (t) t.remove(); }   // 자료 화면 안: 위 제목·홈 줄 없이
   if ($('#out')) $('#out').onclick = logout;
   if ($('#pracEnd')) $('#pracEnd').onclick = endAdminPractice;
   if ($('#plSave')) $('#plSave').onclick = async () => { PLAN_CHG = true; if (await flushPlan()) toast(`「${PLAN}」 계획을 저장했습니다`); };

@@ -341,13 +341,13 @@ ol.steps small{color:var(--mute);display:block}
 .homeln.dark{color:var(--ink2,#4a5468);background:#eef0f3;margin:0 0 12px}
 @media print{.homeln{display:none!important}}
 html.embed .homeln{display:none!important}
-/* 자료 화면 안: 녹색 바탕·제목·열람/저장 줄을 없애고(자료 화면 위쪽 버튼을 씀), 메뉴는 버튼 모양 */
+/* 자료 화면 안: 녹색 바탕·제목·열람/저장 줄을 없애고(자료 화면 위쪽 버튼을 씀), 메뉴는 탭 모양 */
 html.embed header,html.embed body.viewing header{background:transparent!important;color:var(--ink);padding:12px 0 0}
 html.embed .hd,html.embed .ttl{display:none!important}
-html.embed nav{gap:6px;flex-wrap:wrap;overflow:visible}
-html.embed nav button,html.embed body.viewing nav button:not(.on){background:#fff;color:var(--ink2);opacity:1;border:1px solid var(--line);border-radius:8px;padding:7px 16px}
-html.embed nav button:hover{background:#f3f4f7}
-html.embed nav button.on,html.embed body.viewing nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+html.embed nav{gap:2px;background:linear-gradient(var(--line),var(--line)) left bottom/100% 1px no-repeat}
+html.embed nav button,html.embed body.viewing nav button:not(.on){background:transparent;color:var(--ink2);opacity:1;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;padding:9px 15px}
+html.embed nav button:hover{background:rgba(0,0,0,.04)}
+html.embed nav button.on,html.embed body.viewing nav button.on{background:#fff;color:var(--accent);border-color:var(--line);border-bottom:0}
 html.embed main{padding-top:14px}
 #hTitle{white-space:nowrap}
 @media (max-width:440px){header .homeln{padding:5px 8px;margin-right:6px}header .homeln .ht{display:none}#hTitle{font-size:18px}#hTitle span{display:none}.ttl{gap:8px}.ttl #hSave{gap:5px}.ttl button.nsave{padding:6px 11px}}
@@ -716,7 +716,7 @@ function setStatus(t){ const el=document.getElementById('hSt'); if(el) el.textCo
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue='' } });
 
 /* ───────── 서버(공유) 저장 ───────── */
-const APPVER = 'H3.7';
+const APPVER = 'H3.8';
 const LIBKEY = 'oozy_opening_lib_v1';
 const DATASHEET = '_data', DATATAG = 'CHURCH_LEDGER_V1';
 const XLSXMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
