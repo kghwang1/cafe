@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('store')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=store');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>우지커피 오픈 마감</title>
-<meta name="app-version" content="2026-12-19.1">
+<meta name="app-version" content="2026-12-19.3">
 <meta http-equiv="Cache-Control" content="no-cache">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -298,6 +299,11 @@ header .tab.on{opacity:1;background:var(--paper)!important;color:#2f5d50!importa
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) header .tab.on{color:var(--ink)!important}}
 @media (max-width:440px){header .homebtn{padding:5px 8px!important}header .homebtn .ht{display:none}header .brand{font-size:18px!important}
   header .top{gap:8px!important}header .tab{padding:9px 11px!important}}
+
+/* ── 항상 밝은 화면: 휴대폰이 어두운 모드여도 분석 화면처럼 밝은 바탕 · 검은 글자 ── */
+:root,:root[data-theme="light"]{color-scheme:light;
+  --paper:#f4f2ee; --card:#FFFFFF; --ink:#1c2333; --muted:#6B7160; --line:#E2E0D2;
+  --hot:#C23B22; --ice:#2563A8; --etc:#4F6B2E; --amt-bg:#FFF4A8; --act:#B4531A; --less-bg:#F1F5E9}
 </style>
 </head>
 <body>
@@ -322,7 +328,7 @@ header .tab.on{opacity:1;background:var(--paper)!important;color:#2f5d50!importa
 </main>
 <script>
 (function(){
-  const APP_VERSION = '2026-12-19.2';
+  const APP_VERSION = '2026-12-19.3';
   let latest = null;
   async function checkUpdate() {
     if (!/^https?:/.test(location.protocol)) return;
