@@ -709,7 +709,7 @@ function setStatus(t){ ledSt=t; const el=document.getElementById('hSt'); if(el &
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue='' } });
 
 /* ───────── 서버(공유) 저장 ───────── */
-const APPVER = 'H4.3';
+const APPVER = 'H4.4';
 const LIBKEY = 'oozy_ledger_lib_v1';
 const DATASHEET = '_data', DATATAG = 'CHURCH_LEDGER_V1';
 const XLSXMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1853,25 +1853,49 @@ function openBox(){
 let TODOS=[], todoLoaded=false, todoMsg='', todoT=null, todoRun=null, todoAgain=false;
 function todoKey(){ return '_todo_' + deptName() }
 function todoLocal(){ return 'ledger_todo_' + deptName() }
-function normTodo(a){ return (a||[]).map(t=>({id:t.id||uid(), text:String(t.text||''), date:t.date||'', done:!!t.done, doneAt:t.doneAt||''})) }
+function normTodo(a){ return (a||[]).map(t=>Object.assign({id:t.id||uid(), text:String(t.text||''), date:t.date||'', done:!!t.done, doneAt:t.doneAt||''}, t.rid?{rid:t.rid}:{})) }
+/* 반복 할일 — 정해진 요일이 되면 그날 할일로 저절로 올라온다 (다음 차례는 일주일 전부터 목록에 보임).
+   every: 며칠마다 · start: 첫 날(월요일) · done: 이미 끝낸 날.  항목을 더하려면 여기에 한 줄 추가 */
+const RECUR = [
+  { id:'r_icecream', text:'아이스크림 기계 청소', every:7,  start:'2026-12-14', done:['2026-12-14'], lab:'매주 월요일' },
+  { id:'r_icemaker', text:'제빙기 청소',          every:14, start:'2026-12-14', done:['2026-12-14'], lab:'격주 월요일' }
+];
+let TMADE = [];                                    // 이미 만든 반복 할일 (지워도 다시 생기지 않게)
+function rAdd(d,n){ const t=new Date(d+'T00:00:00'); t.setDate(t.getDate()+n); return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0') }
+function recurNext(r){ const t=todayISO(); let d=r.start; while(d<t) d=rAdd(d,r.every); return d }   // 오늘이거나 다음 차례
+function applyRecur(){
+  const t=todayISO(), until=rAdd(t,7), from=rAdd(t,-56); let n=0;
+  RECUR.forEach(r=>{ for(let d=r.start; d<=until; d=rAdd(d,r.every)){
+    if(d<from) continue;
+    const id=r.id+'_'+d;
+    if(TMADE.indexOf(id)>=0 || TODOS.some(x=>x.id===id)){ if(TMADE.indexOf(id)<0) TMADE.push(id); continue }
+    const dn=(r.done||[]).indexOf(d)>=0;
+    TODOS.push({id, rid:r.id, text:r.text, date:d, done:dn, doneAt:dn?d:''}); TMADE.push(id); n++;
+  }});
+  if(n) todoChanged();
+}
 async function loadTodos(force){
   if(!deptName()) return;
   if(!todoLoaded || force){
     try{ const v=await store.get(todoLocal()); if(v) TODOS=normTodo(JSON.parse(v)) }catch(e){}
+    try{ const v=await store.get(todoLocal()+'_made'); if(v) TMADE=JSON.parse(v)||[] }catch(e){}
   }
-  if(!serverOn()){ todoLoaded=true; if(tab==='todo') render(); return }
+  if(!serverOn()){ applyRecur(); todoLoaded=true; if(tab==='todo') render(); return }
   try{
     const j = await api('get', {name:todoKey(), year:0});
     const got = (j.rec && j.rec.data && j.rec.data.todos) || null;
     if(got) TODOS = normTodo(got);
+    const made = j.rec && j.rec.data && j.rec.data.made;
+    if(Array.isArray(made)) made.forEach(x=>{ if(TMADE.indexOf(x)<0) TMADE.push(x) });
     try{ await store.set(todoLocal(), JSON.stringify(TODOS)) }catch(e){}
   }catch(e){                                          // 서버에 파일이 아직 없을 때만 기기에 있던 것을 올린다
     if(TODOS.length && /찾지 못했습니다/.test(String(e&&e.message))) pushTodos();
   }
+  applyRecur();
   todoLoaded=true; if(tab==='todo') render();
 }
 function todoChanged(){                               // 기기에 바로, 서버에는 잠시 뒤
-  try{ store.set(todoLocal(), JSON.stringify(TODOS)) }catch(e){}
+  try{ store.set(todoLocal(), JSON.stringify(TODOS)); store.set(todoLocal()+'_made', JSON.stringify(TMADE)) }catch(e){}
   todoMsg='저장 대기 중…';
   clearTimeout(todoT); todoT=setTimeout(pushTodos, 1200);
   render();
@@ -1884,7 +1908,7 @@ async function pushTodos(){
     let ok=true;
     do{
       todoAgain=false;
-      try{ await api('save', {name:todoKey(), year:0, data:{todos:TODOS}}); todoMsg='저장됨 · '+nowT() }
+      try{ await api('save', {name:todoKey(), year:0, data:{todos:TODOS, made:TMADE}}); todoMsg='저장됨 · '+nowT() }
       catch(e){ ok=false; todoMsg='⚠ 저장 실패 — [저장]을 다시 눌러 주세요'; break }
     }while(todoAgain);
     return ok;
@@ -1909,7 +1933,7 @@ function vTodo(){
   const open = TODOS.filter(x=>!x.done && !inToday(x)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
   const done = TODOS.filter(x=>x.done && !inToday(x)).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));
   const chk = x=>`<input type="checkbox" data-free data-tchk="${x.id}" ${x.done?'checked':''} style="width:18px;height:18px">`;
-  const line = x=>`<span style="${x.done?'text-decoration:line-through;opacity:.55':''}">${esc(x.text)||'<span style="color:var(--mute)">(내용 없음)</span>'}</span>`;
+  const line = x=>`<span style="${x.done?'text-decoration:line-through;opacity:.55':''}">${esc(x.text)||'<span style="color:var(--mute)">(내용 없음)</span>'}</span>${x.rid?' <span class="badge b-ok">반복</span>':''}`;
   const row = x=>`<tr data-trow="${x.id}">
       <td class="c" style="width:34px">${chk(x)}</td>
       <td style="width:150px"><input type="date" data-free data-tdate="${x.id}" value="${esc(x.date)}"></td>
@@ -1941,6 +1965,7 @@ function vTodo(){
 
   <div class="card">
     <h2 style="font-size:15px">메모</h2>
+    <p class="hint" style="margin:6px 0 0">반복 할일 (그날 저절로 기록): ${RECUR.map(r=>`<b>${r.lab}</b> ${esc(r.text)} <span style="opacity:.8">(${recurNext(r)===todayISO()?'오늘':'다음 '+mdLabel(recurNext(r))})</span>`).join(' · ')}</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px">
       <input type="date" id="tdNewDate" data-free value="${t}" style="width:150px">
       <input type="text" id="tdNewText" data-free placeholder="할 일을 적고 Enter" style="flex:1;min-width:180px">
