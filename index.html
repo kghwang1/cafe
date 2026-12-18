@@ -136,13 +136,12 @@ header h1 .ver{font-size:12px;font-weight:500;opacity:.7;letter-spacing:0;align-
 <script>
 // ===== 설정: 앱 주소는 여기서 바꾸세요 =====
 const CFG = {
-  VERSION: '12.19.-v.6',                                   // 전체 버전 (여기에만 표시): 홈·근무·매장관리·레시피·카페운영 중 하나라도 고치면 그날 날짜로 번호를 올림
+  VERSION: '12.19.-v.9',                                   // 전체 버전 (여기에만 표시): 홈·근무·매장관리·레시피·카페운영 중 하나라도 고치면 그날 날짜로 번호를 올림
   OPEN_DATE: '2026-10-21',                                   // 오픈일
   API: 'https://oozy-work.kghwang1.workers.dev',             // 근무관리 Worker (사장님 PIN 확인용)
   HOURS: '07:00~22:00',
   APPS: [   // key/perm: 서버(worker.js)의 APP_KEYS 와 같아야 함. perm 은 문자열 또는 배열(하나라도 있으면 보임)
     { key: 'work', name: '근무 · 급여', ic: '🕐', bg: '#e3f1e8', url: 'https://kghwang1.github.io/cafe/oozy-work.html' },
-    { key: 'plan', perm: 'admin', name: '계획수립', ic: '🗓', bg: '#fff3e0', url: 'https://kghwang1.github.io/cafe/oozy-work.html?plan=1' },   // 관리자 전용: 근무표·급여·직원 연습 (예전 근무·급여의 '연습')
     { key: 'store', name: '오픈 마감', ic: '🧽', bg: '#e6f3f5', url: 'https://kghwang1.github.io/cafe/oozy-store.html' },
     { key: 'stock', name: '재고관리', ic: '📦', bg: '#f1ecd2', url: 'https://kghwang1.github.io/cafe/oozy-stock.html' },
     { key: 'device', perm: 'store', name: '기기관리', ic: '🔧', bg: '#e9e6f3', url: 'https://kghwang1.github.io/cafe/oozy-device.html',
@@ -150,8 +149,7 @@ const CFG = {
     { key: 'recipe', name: '레시피', ic: '📖', bg: '#fbe9dc', url: 'https://kghwang1.github.io/cafe/oozy-recipe.html' },
     { key: 'sales', perm: 'ledger', name: '분석', ic: '📈', bg: '#fff1d6', url: 'https://kghwang1.github.io/cafe/oozy-sales.html' },
     { key: 'data', perm: ['ledger', 'coffee'], name: '자료', ic: '🗂', bg: '#e6ecfa', url: 'https://kghwang1.github.io/cafe/oozy-ledger.html',
-      subs: [['보관 자료', 'https://kghwang1.github.io/cafe/oozy-ledger.html?tab=memo', 'ledger'], ['백업', 'https://kghwang1.github.io/cafe/oozy-work.html?tab=bak', 'admin'], ['커피 회사', 'https://kghwang1.github.io/cafe/oozy-ledger.html?tab=coffee', 'coffee']] },
-    { key: 'opening', perm: 'ledger', name: '개업자료', ic: '📒', bg: '#e8efe9', url: 'https://kghwang1.github.io/cafe/oozy-opening.html' },   // perm: 같은 권한으로 열림
+      subs: [['보관 자료', 'https://kghwang1.github.io/cafe/oozy-ledger.html?tab=memo', 'ledger'], ['백업', 'https://kghwang1.github.io/cafe/oozy-work.html?tab=bak', 'admin'], ['개업자료', 'https://kghwang1.github.io/cafe/oozy-opening.html', 'ledger'], ['커피 회사', 'https://kghwang1.github.io/cafe/oozy-ledger.html?tab=coffee', 'coffee']] },
   ],
 };
 
@@ -171,11 +169,12 @@ $('#viewEnd').onclick = () => { ls.set('oozyView', null); render(); toastH('백�
   $('#hours').textContent = `영업 ${CFG.HOURS}`;
 })();
 
+const withV = u => u + (u.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(CFG.VERSION);   // 버전을 붙여 휴대폰이 예전 화면을 다시 쓰지 않게
 function card(a) {
   const off = !a.url;
-  const subs = a.subs ? `<div class="subs">${a.subs.filter(s => !s[2] || (AUTH && AUTH.apps.includes(s[2]))).map(([n, u]) => `<a href="${esc(u)}">${esc(n)}</a>`).join('')}</div>` : '';
+  const subs = a.subs ? `<div class="subs">${a.subs.filter(s => !s[2] || (AUTH && AUTH.apps.includes(s[2]))).map(([n, u]) => `<a href="${esc(withV(u))}">${esc(n)}</a>`).join('')}</div>` : '';
   // 카드 전체를 덮는 링크 + 그 위에 작은 바로가기 (링크 안에 링크를 넣지 않음)
-  return `<div class="app${off ? ' off' : ''}"><a class="cover" ${off ? 'href="#" data-missing="1"' : `href="${esc(a.url)}"`} aria-label="${esc(a.name)}"></a>
+  return `<div class="app${off ? ' off' : ''}"><a class="cover" ${off ? 'href="#" data-missing="1"' : `href="${esc(withV(a.url))}"`} aria-label="${esc(a.name)}"></a>
     <div class="ic" style="background:${a.bg}">${a.ic}</div><b>${esc(a.name)}</b>${subs}</div>`;
 }
 // ===== 로그인 (이름 + 비밀번호) — 한 번 로그인한 기기는 바로 들어감 =====
