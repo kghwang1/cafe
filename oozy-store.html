@@ -5,7 +5,7 @@
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('store')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=store');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>우지커피 오픈 마감</title>
-<meta name="app-version" content="2026-10-27.1">
+<meta name="app-version" content="2026-12-19.1">
 <meta http-equiv="Cache-Control" content="no-cache">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -301,7 +301,7 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
 </main>
 <script>
 (function(){
-  const APP_VERSION = '2026-10-27.1';
+  const APP_VERSION = '2026-12-19.1';
   let latest = null;
   async function checkUpdate() {
     if (!/^https?:/.test(location.protocol)) return;
@@ -391,7 +391,7 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
   const token = () => { try { return localStorage.getItem('oozyToken') || ''; } catch (e) { return ''; } };
   async function api(path, body) {
     const r = await fetch(API + path, { method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', 'X-Token': token() }, body: body ? JSON.stringify(body) : undefined });
+      headers: Object.assign({ 'Content-Type': 'application/json', 'X-Token': token() }, (() => { try { const v = localStorage.getItem('oozyView'); return v ? { 'X-View': encodeURIComponent(v) } : {}; } catch (e) { return {}; } })()), body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { location.replace('./?need=store'); throw new Error('다시 로그인해 주세요.'); }
     if (!r.ok) throw new Error(j.error || '서버에 연결하지 못했습니다.');
@@ -571,5 +571,6 @@ button:focus-visible,.chip:focus-visible{outline:3px solid var(--butter);outline
   setMode(mode);
 })();
 </script>
+<script>/* 백업 보기 중 표시: 자료 → 백업에서 고른 백업 자료를 읽기만 하는 중 */(function(){var v='';try{v=localStorage.getItem('oozyView')||''}catch(e){}if(!v)return;var d=document.createElement('div');d.id='oozyViewBar';d.style.cssText='position:sticky;top:0;z-index:9999;display:flex;align-items:center;gap:10px;background:#6e2233;color:#ffe066;padding:8px 12px';var n=document.createElement('b');n.textContent=v;n.style.cssText='font-size:22px;letter-spacing:.5px';var t=document.createElement('span');t.textContent='백업 자료 보는 중 · 고칠 수 없음';t.style.cssText='font-size:13px;flex:1';var b=document.createElement('button');b.textContent='보기 끝내기';b.style.cssText='border:0;border-radius:99px;padding:6px 12px;font-size:13px;font-weight:700;background:#ffe066;color:#6e2233;cursor:pointer';b.onclick=function(){try{localStorage.removeItem('oozyView')}catch(e){}location.reload()};d.appendChild(n);d.appendChild(t);d.appendChild(b);document.body.insertBefore(d,document.body.firstChild)})();</script>
 </body>
 </html>

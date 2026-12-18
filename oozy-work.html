@@ -25,6 +25,12 @@ label{display:block;font-size:13px;color:var(--sub);margin:8px 0 4px}
 .card{background:var(--card);border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}
 .row{display:flex;gap:8px;align-items:flex-end}.row>*{flex:1}
 .muted{color:var(--sub);font-size:13px}
+.snrow{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line,#eee)}.snrow.on{background:#fbeef1}
+.sninfo{flex:1;min-width:0}.snname{font-size:17px}.sninfo small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
+.sntag{font-size:11px;background:#6e2233;color:#ffe066;border-radius:99px;padding:1px 8px;vertical-align:2px}
+.snview{display:flex;align-items:center;gap:8px;background:#6e2233;color:#ffe066;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:14px}.snview span{flex:1}
+.snfile{display:block;text-align:center;margin-top:10px;font-size:13px;color:var(--sub);text-decoration:underline;cursor:pointer}
+.snpick{max-height:46vh;overflow:auto}.snpick label{display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid #eee;cursor:pointer}.snpick input{width:20px;height:20px;flex:none}.snpick b{display:block;font-size:16px}.snpick small{color:#888;font-size:12.5px}
 .big{font-size:26px;font-weight:700}
 .badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:99px;background:#eee;margin-left:4px}
 .badge.bad{background:#fde0e0;color:var(--bad)}.badge.warn{background:#fff1d6;color:#9a5c00}.badge.ok{background:#dcf3e5;color:var(--ok)}
@@ -294,6 +300,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
 // 2026-12-18 : 관리자 비밀번호 바꾸기 — /admin/pin (settings 'admin_pin' 해시. Cloudflare ADMIN_PIN 을 바꾸면 그 값으로 되돌아감)
 // 2026-12-18 : 직원 근무확인은 자기 기록만 — /week 가 직원에게는 본인 예정·근무기록·이름만 보냄
 // 2026-12-13 : 시간 명칭 통일 — 출퇴근시간(출근~퇴근) · 휴게시간 · 근로시간(= 출퇴근시간 - 휴게시간)
@@ -303,7 +310,7 @@ body.practice{background:#fff4e0}
 // 2026-11-08 : 지출분석(/cost) — 달마다 본사 주문·전기세·수도세·추가 항목 저장, 그 달 급여 합계
 // 필요한 설정
 //   D1 바인딩: 변수명 DB
-//   환경변수: ADMIN_PIN (필수, 6자리 이상 권장)
+//   환경변수: ADMIN_PIN (필수, 6자리 이상 권장), BACKUP_URL · BACKUP_KEY (구글 드라이브 백업용 앱스 스크립트 주소·비밀번호)
 //            STORE_LAT, STORE_LNG, RADIUS (선택: 넣으면 매장 근처에서만 출퇴근 가능, RADIUS 기본 150m)
 
 const KST = 9 * 3600e3, DAY = 864e5, HOUR = 3600e3, MIN = 60e3;
@@ -320,7 +327,7 @@ const EXTRA_WINDOW_H = 12;     // 예정 퇴근으로 자동 처리된 뒤 이 �
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type,X-Pin,X-Token',
+  'Access-Control-Allow-Headers': 'Content-Type,X-Pin,X-Token,X-View',
 };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
 const err = (m, s = 400) => json({ error: m }, s);
@@ -391,6 +398,72 @@ async function adminPinOk(env, pin) {
   try { const r = await env.DB.prepare("SELECT v FROM settings WHERE k='admin_pin'").first(); o = r ? JSON.parse(r.v) : null; } catch (e) { }
   if (o && o.pin && o.base === await pinHash(base)) return (await pinHash(pin)) === o.pin;
   return pin === base;
+}
+// ===== 서버 백업 (최근 5개 보관) · 백업 보기 · 백업 불러오기 =====
+const SNAP_TABLES = ['staff', 'schedule', 'punch', 'edit_request', 'punch_log', 'payslip', 'settings', 'contract', 'store_check', 'stock_item', 'stock_log'];
+const SNAP_KEEP = 5;                                  // 드라이브 '백업' 폴더에 남겨 둘 개수
+const SNAP_SKIP_SET = ['admin_pin', 'admin_pin_hint', 'view_loaded'];   // 백업에 넣지도, 되돌리지도 않는 설정 (+ 연습 계획 plan:, planmeta:)
+const snapSetOk = k => !SNAP_SKIP_SET.includes(k) && !/^plan(meta)?:/.test(String(k));
+async function dumpAll(env) {                       // 지금 자료 전체 (백업 파일과 같은 모양)
+  const res = await env.DB.batch(SNAP_TABLES.map(t => env.DB.prepare('SELECT * FROM ' + t)));
+  const out = { app: 'oozy-work', version: 1, at: Date.now() };
+  SNAP_TABLES.forEach((t, i) => { out[t] = t === 'settings' ? res[i].results.filter(r => snapSetOk(r.k)) : res[i].results; });
+  return out;
+}
+const yymmdd = t => { const d = new Date(t + KST); return String(d.getUTCFullYear()).slice(2) + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0'); };
+// 구글 드라이브 '백업' 폴더: 백업 전용 앱스 스크립트(backup-Code.gs)를 서버에서만 부름. 주소·비밀번호는 Cloudflare 변수 BACKUP_URL, BACKUP_KEY
+async function gas(env, action, body) {
+  if (!env.BACKUP_URL || !env.BACKUP_KEY) throw Object.assign(new Error('구글 드라이브 백업이 아직 연결되지 않았습니다. Cloudflare 변수 BACKUP_URL·BACKUP_KEY 를 넣어 주세요.'), { user: 1 });
+  const r = await fetch(env.BACKUP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key: env.BACKUP_KEY, action, keep: SNAP_KEEP }, body || {})) });
+  let j = null; try { j = await r.json(); } catch (e) { }
+  if (!j) throw Object.assign(new Error('구글 드라이브 백업 서버가 응답하지 않습니다 (' + r.status + '). 앱스 스크립트 배포를 확인해 주세요.'), { user: 1 });
+  if (!j.ok) throw Object.assign(new Error(j.error || '구글 드라이브 백업 오류'), { user: 1 });
+  return j;
+}
+const snapCounts = d => { const c = {}; SNAP_TABLES.forEach(t => { c[t] = (d[t] || []).length; }); return c; };
+// 드라이브에 저장: 이름 백업YYMMDD (같은 날 또 만들면 -2, -3), 5개가 넘으면 오래 전에 만든 것부터 휴지통으로 (keep 은 남김)
+async function saveSnap(env, data, opt) {
+  opt = opt || {};
+  const at = +opt.at || +data.at || Date.now();
+  const j = await gas(env, 'save', { base: '백업' + yymmdd(at), data: JSON.stringify(data), desc: JSON.stringify({ kind: opt.kind || 'make', at, note: opt.note || '', counts: snapCounts(data) }), keepName: opt.keep || '' });
+  return { name: j.name, removed: j.removed || [] };
+}
+async function loadSnap(env, name) {
+  const j = await gas(env, 'get', { name: String(name || '') });
+  return j.data ? JSON.parse(j.data) : null;
+}
+// 백업 내용을 표에 넣는 문장들. prefix 'v_' = 백업 보기용 복사본, '' = 실제 표 (불러오기)
+async function fillStmts(env, data, prefix) {
+  const st = [];
+  for (const t of SNAP_TABLES) {
+    let rows = Array.isArray(data[t]) ? data[t] : [];
+    if (t === 'settings') rows = rows.filter(r => r && snapSetOk(r.k));
+    if (!prefix) st.push(env.DB.prepare(t === 'settings'
+      ? "DELETE FROM settings WHERE k NOT IN ('admin_pin','admin_pin_hint','view_loaded') AND k NOT LIKE 'plan:%' AND k NOT LIKE 'planmeta:%'"
+      : 'DELETE FROM ' + t));
+    if (!rows.length) continue;
+    let cols = [];
+    try { cols = (await env.DB.prepare('PRAGMA table_info(' + t + ')').all()).results.map(r => r.name); } catch (e) { }
+    if (!cols.length) cols = Object.keys(rows[0]);
+    cols = cols.filter(c => /^[a-z_]+$/.test(c) && rows.some(r => r[c] !== undefined));
+    if (!cols.length) continue;
+    const per = Math.max(1, Math.floor(100 / cols.length));      // D1: 한 문장에 값 100개까지
+    for (let i = 0; i < rows.length; i += per) {
+      const chunk = rows.slice(i, i + per);
+      st.push(env.DB.prepare(`INSERT ${prefix ? '' : 'OR REPLACE '}INTO ${prefix}${t}(${cols.join(',')}) VALUES ${chunk.map(() => '(' + cols.map(() => '?').join(',') + ')').join(',')}`)
+        .bind(...chunk.flatMap(r => cols.map(c => r[c] === undefined ? null : r[c]))));
+    }
+  }
+  return st;
+}
+// 백업 보기: 표 이름을 v_ 복사본으로 바꿔 읽기만 함 (고치는 문장은 아무것도 하지 않음)
+const VIEW_RE = new RegExp('\\b(' + SNAP_TABLES.join('|') + ')\\b', 'g');
+function viewEnv(env) {
+  const db = env.DB, noop = { bind() { return noop; }, async run() { return { meta: {}, results: [] }; }, async all() { return { results: [] }; }, async first() { return null; }, async raw() { return []; } };
+  return Object.assign({}, env, { VIEW: 1, DB: {
+    prepare(q) { return /^\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(q) ? noop : db.prepare(String(q).replace(VIEW_RE, 'v_$1')); },
+    async batch(list) { const real = list.filter(s => s !== noop), r = real.length ? await db.batch(real) : []; let i = 0; return list.map(s => s === noop ? { results: [], meta: {} } : r[i++]); },
+  } });
 }
 async function auth(req, env) {
   const tok = (req.headers.get('X-Token') || '').trim();
@@ -709,6 +782,14 @@ async function route(req, env) {
   if (p === '/auth/logout' && m === 'POST') {
     if (me.token) await env.DB.prepare('DELETE FROM device WHERE token=?').bind(me.token).run();
     return json({ ok: true });
+  }
+  // 백업 보기 중인 관리자 기기: 그 백업 복사본(v_ 표)을 읽기만 (백업 메뉴 /backup/ 는 실제 자료로)
+  const viewName = decodeURIComponent(req.headers.get('X-View') || '').trim();
+  if (viewName && !p.startsWith('/backup/')) {
+    if (me.role !== 'admin') return err('백업 보기는 관리자만 됩니다. 홈에서 다시 로그인해 주세요.', 403);
+    if ((await rawSet(env, 'view_loaded')) !== viewName) return err('보고 있던 백업(' + viewName + ')이 바뀌었습니다. 자료 → 백업에서 다시 고르세요.', 409);
+    if (m !== 'GET') return err('백업 자료를 보는 중에는 고칠 수 없습니다. 위의 [백업 보기 끝내기]를 누른 뒤 고치세요.', 403);
+    env = viewEnv(env);
   }
   // 퇴근누락 정리는 기록을 다루는 요청에서만 (조회 속도 위해 /week, /login 제외)
   if (p !== '/week' && p !== '/login' && !p.startsWith('/store/') && !p.startsWith('/stock/')) await closeStale(env);
@@ -1507,12 +1588,44 @@ async function route(req, env) {
     await env.DB.batch([env.DB.prepare('DELETE FROM settings WHERE k=?').bind('plan:' + name), env.DB.prepare('DELETE FROM settings WHERE k=?').bind('planmeta:' + name)]);
     return json({ ok: true });
   }
-  if (p === '/admin/backup' && m === 'GET') {
-    const tables = ['staff', 'schedule', 'punch', 'edit_request', 'punch_log', 'payslip', 'settings', 'contract', 'store_check', 'stock_item', 'stock_log'];
-    const res = await env.DB.batch(tables.map(t => env.DB.prepare('SELECT * FROM ' + t + (t === 'settings' ? " WHERE k NOT LIKE 'plan:%' AND k NOT LIKE 'planmeta:%' AND k<>'admin_pin'" : ''))));   // 연습 계획·관리자 비밀번호는 백업에 넣지 않음
-    const out = { app: 'oozy-work', version: 1, at: Date.now() };
-    tables.forEach((t, i) => { out[t] = res[i].results; });
-    return json(out);
+  if (p === '/admin/backup' && m === 'GET') return json(await dumpAll(env));   // 연습 계획·관리자 비밀번호는 백업에 넣지 않음 (백업 보기 중이면 그 백업 내용)
+  // 백업: 구글 드라이브 '백업' 폴더 (목록 · 만들기 · 보기 · 불러오기 · 기기 파일 넣기). 만든 파일은 화면에서 기기 다운로드 폴더에도 저장
+  if (p.startsWith('/backup/')) {
+    if (env.PRACTICE) return err('연습 모드에서는 드라이브 백업을 쓸 수 없습니다.', 403);
+    try {
+      if (p === '/backup/list' && m === 'GET') {
+        const j = await gas(env, 'list');
+        return json({ keep: SNAP_KEEP, view: await rawSet(env, 'view_loaded'), folder: j.folder || '백업', list: (j.list || []).map(x => { let d = {}; try { d = JSON.parse(x.desc || '{}'); } catch (e) { } return { name: x.name, at: x.at, size: x.size, data_at: d.at || x.at, kind: d.kind || '', note: d.note || '', counts: d.counts || {} }; }) });
+      }
+      if (p === '/backup/make' && m === 'POST') {
+        const data = await dumpAll(env), s = await saveSnap(env, data, { kind: 'make' });
+        return json(Object.assign({ ok: true, data }, s));
+      }
+      if (p === '/backup/upload' && m === 'POST') {
+        const d = b.data;
+        if (!d || d.app !== 'oozy-work' || !Array.isArray(d.staff) || !Array.isArray(d.punch)) return err('우지커피 근무관리 백업 파일(.json)이 아닙니다.');
+        const clean = { app: 'oozy-work', version: 1, at: +d.at || Date.now() };
+        SNAP_TABLES.forEach(t => { clean[t] = Array.isArray(d[t]) ? (t === 'settings' ? d[t].filter(r => r && snapSetOk(r.k)) : d[t]) : []; });
+        return json(Object.assign({ ok: true }, await saveSnap(env, clean, { kind: 'file', at: clean.at, note: String(b.file || '').slice(0, 80) })));
+      }
+      if (p === '/backup/view' && m === 'POST') {
+        const name = String(b.name || ''), data = await loadSnap(env, name);
+        if (!data) return err('백업을 찾지 못했습니다. 목록을 새로 불러오세요.', 404);
+        await env.DB.batch(SNAP_TABLES.flatMap(t => [env.DB.prepare('DROP TABLE IF EXISTS v_' + t), env.DB.prepare(`CREATE TABLE v_${t} AS SELECT * FROM ${t} WHERE 0`)]));
+        const st = await fillStmts(env, data, 'v_');
+        if (st.length) await env.DB.batch(st);
+        await env.DB.prepare("INSERT OR REPLACE INTO settings(k,v) VALUES('view_loaded',?)").bind(name).run();
+        return json({ ok: true, name });
+      }
+      if (p === '/backup/restore' && m === 'POST') {
+        const name = String(b.name || ''), data = await loadSnap(env, name);
+        if (!data) return err('백업을 찾지 못했습니다. 목록을 새로 불러오세요.', 404);
+        const cur = await dumpAll(env), saved = await saveSnap(env, cur, { kind: 'auto', keep: name, note: name + ' 불러오기 전 자료' });   // 지금 자료를 먼저 백업으로
+        await env.DB.batch(await fillStmts(env, data, ''));
+        return json({ ok: true, name, saved: saved.name, removed: saved.removed, data: cur });
+      }
+    } catch (e) { if (e && e.user) return err(e.message, 502); throw e; }
+    return err('알 수 없는 백업 요청입니다.', 404);
   }
   const setOut = async () => ({ punchOn: await punchEnabled(env), otWage: await otWageOf(env), eduWage: await rawSet(env, 'edu_wage'), evtWage: await rawSet(env, 'evt_wage'), wtypes: await wtypesOf(env), baseWage: await baseWageOf(env), minWage: MIN_WAGE });   // eduWage·evtWage: '90%' 또는 '9500'
   if (p === '/admin/settings' && m === 'GET') return json(await setOut());
@@ -1708,6 +1821,7 @@ function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.s
 
 async function api(path, body) {
   const hd = { 'Content-Type': 'application/json' }; if (!PRACTICE && TOKEN) hd['X-Token'] = TOKEN; else hd['X-Pin'] = PIN;
+  if (!PRACTICE && viewName()) hd['X-View'] = encodeURIComponent(viewName());   // 백업 보기 중: 그 백업 자료를 읽기만
   const init = { method: body ? 'POST' : 'GET', headers: hd, body: body ? JSON.stringify(body) : undefined };
   const r = PRACTICE ? await practiceFetch(path, init) : await fetch(CFG.API + path, init);
   const j = await r.json().catch(() => ({ error: '서버 응답을 읽을 수 없습니다.' }));
@@ -3642,19 +3756,88 @@ function saveBlob(blob, name) {
 }
 const stamp = () => { const d = new Date(); return ymd(d).replace(/-/g, '') + '_' + pad(d.getHours()) + pad(d.getMinutes()); };
 const hm2 = m => `${Math.floor(m / 60)}:${pad(Math.round(m % 60))}`;   // 엑셀용 7:30
+// ===== 백업: 구글 드라이브 '백업' 폴더 + 이 기기 다운로드 폴더 (드라이브에는 최근 5개) =====
+function viewName() { try { return localStorage.getItem('oozyView') || ''; } catch (e) { return ''; } }
+let SNAPS = [];
+const SNAP_KIND = { auto: '불러오기 전 자동 백업', file: '기기 파일에서 넣음' };
+const snapWhen = t => { const d = new Date(t); return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const snapDl = (name, data) => saveBlob(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), name + '.json');
+function snapHTML() {
+  const v = viewName();
+  return `<div class="card"><b style="font-size:16px">📂 백업</b>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 10px">백업을 만들면 <b>구글 드라이브 '백업' 폴더</b>와 <b>이 기기의 다운로드 폴더</b>에 「백업연월일.json」(예: 백업261031.json)으로 저장됩니다. 드라이브에는 최근 5개만 남고 오래된 것은 휴지통으로 갑니다.<br>백업을 만들거나 보는 것은 지금 자료를 바꾸지 않습니다. 직원 비밀번호도 들어 있으니 파일은 안전하게 보관하세요.</div>
+    ${v ? `<div class="snview"><span>지금 <b>${esc(v)}</b> 자료를 보는 중입니다 (고칠 수 없음)</span><button class="sm" id="snEnd">보기 끝내기</button></div>` : ''}
+    <button class="pri" id="snMake" style="width:100%;padding:13px;font-size:16px">💾 지금 자료 백업하기</button>
+    <div id="snapBox" style="margin-top:10px"><div class="muted">드라이브 백업 목록을 불러오는 중...</div></div>
+    <button id="snLoad" style="width:100%;margin-top:10px;padding:12px;font-size:15px">📥 백업자료 불러오기 <small style="font-weight:400">(지금 자료를 덮어씀)</small></button>
+    <label class="snfile">📎 이 기기에 있는 백업 파일을 드라이브 백업에 넣기<input type="file" accept=".json,application/json" id="snFile" hidden></label></div>`;
+}
+async function snapList() {
+  const box = $('#snapBox'); if (!box) return;
+  let j; try { j = await api('/backup/list'); } catch (e) { box.innerHTML = `<div class="err" style="font-size:13.5px">${esc(e.message)}</div>`; SNAPS = []; return; }
+  SNAPS = j.list || []; const v = viewName();
+  box.innerHTML = SNAPS.length ? SNAPS.map(x => `<div class="snrow${x.name === v ? ' on' : ''}"><div class="sninfo"><b class="snname">${esc(x.name)}</b>${x.name === v ? ' <span class="sntag">보는 중</span>' : ''}
+      <small>${snapWhen(x.data_at || x.at)} · 직원 ${(x.counts || {}).staff ?? '-'}명 · 출퇴근 ${(x.counts || {}).punch ?? '-'}건${SNAP_KIND[x.kind] ? ' · ' + SNAP_KIND[x.kind] : ''}${x.note && x.kind === 'auto' ? '<br>' + esc(x.note) : ''}</small></div>
+      <button class="sm" data-snview="${esc(x.name)}">보기</button></div>`).join('')
+    : '<div class="muted">드라이브 \'백업\' 폴더에 백업이 아직 없습니다.</div>';
+  box.querySelectorAll('[data-snview]').forEach(b => b.onclick = () => snapView(b.dataset.snview));
+}
+async function snapView(name) {
+  toast(name + ' 자료를 여는 중...', 6000);
+  const r = await run(() => api('/backup/view', { name })); if (!r) return;
+  try { localStorage.setItem('oozyView', name); } catch (e) { }
+  location.href = './';                               // 홈: 용강점 옆에 백업 이름이 크게 보임
+}
+function snapEnd() { try { localStorage.removeItem('oozyView'); } catch (e) { } location.reload(); }
+function snapBind() {
+  snapList();
+  if ($('#snEnd')) $('#snEnd').onclick = snapEnd;
+  $('#snMake').onclick = async () => {
+    const b = $('#snMake'); b.disabled = true; b.textContent = '백업하는 중...';
+    const r = await run(() => api('/backup/make', {}));
+    b.disabled = false; b.textContent = '💾 지금 자료 백업하기'; if (!r) return;
+    snapDl(r.name, r.data);
+    await modal(`<h3>${esc(r.name)} 백업 완료</h3><div>· 구글 드라이브 '백업' 폴더: <b>${esc(r.name)}.json</b><br>· 이 기기 다운로드 폴더: <b>${esc(r.name)}.json</b>${r.removed && r.removed.length ? `<br><span class="muted">5개가 넘어 드라이브에서 휴지통으로 옮김: ${r.removed.map(esc).join(', ')}</span>` : ''}</div>`, '확인', null, '');
+    snapList();
+  };
+  $('#snLoad').onclick = async () => {
+    if (!SNAPS.length) return toast('불러올 백업이 없습니다');
+    const pick = await modal(`<h3>백업자료 불러오기</h3>
+      <div style="font-size:14px;margin-bottom:8px">고른 백업자료로 <b>지금 자료를 덮어씁니다.</b><br>덮어쓰기 전에 <b>지금 자료를 먼저 새 백업으로</b> 드라이브 '백업' 폴더와 이 기기 다운로드 폴더에 저장합니다.</div>
+      <div class="snpick">${SNAPS.map((x, i) => `<label><input type="radio" name="snp" value="${esc(x.name)}"${i ? '' : ' checked'}><span><b>${esc(x.name)}</b><small>${snapWhen(x.data_at || x.at)} · 출퇴근 ${(x.counts || {}).punch ?? '-'}건</small></span></label>`).join('')}</div>`,
+      '이 백업으로 덮어쓰기', () => { const c = document.querySelector('input[name="snp"]:checked'); return c ? c.value : false; });
+    if (!pick) return;
+    const ok = await modal(`<h3>정말 덮어쓸까요?</h3><div>지금 자료를 <b>${esc(pick)}</b> 자료로 바꿉니다.<br>지금 자료는 새 백업으로 먼저 저장되므로 나중에 다시 불러올 수 있습니다.</div>`, '덮어쓰기');
+    if (!ok) return;
+    toast('지금 자료를 백업하고 불러오는 중...', 15000);
+    const r = await run(() => api('/backup/restore', { name: pick })); if (!r) return;
+    snapDl(r.saved, r.data);
+    await modal(`<h3>불러오기 완료</h3><div>· 지금 자료는 <b>${esc(r.saved)}</b>(으)로 먼저 저장했습니다 (드라이브 '백업' 폴더 · 이 기기 다운로드 폴더).<br>· 자료를 <b>${esc(pick)}</b> 내용으로 바꿨습니다.${r.removed && r.removed.length ? `<br><span class="muted">5개가 넘어 드라이브에서 휴지통으로 옮김: ${r.removed.map(esc).join(', ')}</span>` : ''}</div>`, '확인', null, '');
+    if (viewName()) { try { localStorage.removeItem('oozyView'); } catch (e) { } }
+    location.reload();
+  };
+  $('#snFile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let data; try { data = JSON.parse(await f.text()); } catch (er) { return toast('백업 파일(.json)을 읽지 못했습니다', 3500); }
+    toast('드라이브에 넣는 중...', 8000);
+    const r = await run(() => api('/backup/upload', { data, file: f.name })); if (!r) return;
+    toast(`${r.name}(으)로 드라이브 '백업' 폴더에 넣었습니다`, 3500); snapList();
+  };
+}
 function tabBackup() {
   const cur = ymd(Date.now()).slice(0, 7);
-  $('#body').innerHTML = `<div class="card"><b style="font-size:16px">월별 근무기록 엑셀</b>
-      <div class="muted" style="font-size:12.5px;margin:2px 0 10px">고른 기간의 출퇴근 기록과 직원별 급여 요약을 엑셀 파일로 내려받습니다. 세무사 제출이나 보관용으로 쓰세요.</div>
-      <div class="row" style="align-items:end"><div><label>시작 월</label><input type="month" id="bkF" value="${cur}"></div><div><label>끝 월</label><input type="month" id="bkT" value="${cur}"></div></div>
-      <button class="pri" id="bkX" style="width:100%;margin-top:10px">📊 엑셀로 내려받기</button></div>
-    <div class="card"><b style="font-size:16px">전체 백업</b>
+  $('#body').innerHTML = `    ${PRACTICE ? `    <div class="card"><b style="font-size:16px">전체 백업</b>
       <div class="muted" style="font-size:12.5px;margin:2px 0 10px">직원 · 근무표 · 예정 · 출퇴근 기록 · 수정 이력 · 급여명세서를 모두 한 파일(.json)로 내려받습니다. 서버에 문제가 생겼을 때 되살리는 용도입니다.<br>
       <b>직원 비밀번호도 들어 있으니</b> 파일은 개인 PC나 구글 드라이브 등 안전한 곳에 보관하세요.</div>
       <button class="pri" id="bkJ" style="width:100%">💾 전체 백업 파일 내려받기</button>
-      <div class="muted" style="font-size:12px;margin-top:8px">한 달에 한 번, 급여 확정 뒤에 받아 두기를 권합니다.</div></div>
+      <div class="muted" style="font-size:12px;margin-top:8px">한 달에 한 번, 급여 확정 뒤에 받아 두기를 권합니다.</div></div>` : snapHTML()}
+<div class="card"><b style="font-size:16px">월별 근무기록 엑셀</b>
+      <div class="muted" style="font-size:12.5px;margin:2px 0 10px">고른 기간의 출퇴근 기록과 직원별 급여 요약을 엑셀 파일로 내려받습니다. 세무사 제출이나 보관용으로 쓰세요.</div>
+      <div class="row" style="align-items:end"><div><label>시작 월</label><input type="month" id="bkF" value="${cur}"></div><div><label>끝 월</label><input type="month" id="bkT" value="${cur}"></div></div>
+      <button class="pri" id="bkX" style="width:100%;margin-top:10px">📊 엑셀로 내려받기</button></div>
     ${PRACTICE ? '<div class="card muted" style="font-size:12.5px">연습 모드에서는 연습 기록이 내려받아집니다.</div>' : ''}`;
-  $('#bkJ').onclick = async () => {
+  if (!PRACTICE) snapBind();
+  if ($('#bkJ')) $('#bkJ').onclick = async () => {
     const d = await run(() => api('/admin/backup')); if (!d) return;
     saveBlob(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' }), `oozy_backup_${stamp()}${PRACTICE ? '_practice' : ''}.json`);
     toast(`백업 파일을 내려받았습니다 (출퇴근 ${d.punch.length}건)`, 3500);
@@ -3950,5 +4133,6 @@ async function tabStaff() {
   }
 })();
 </script>
+<script>/* 백업 보기 중 표시: 자료 → 백업에서 고른 백업 자료를 읽기만 하는 중 */(function(){var v='';try{v=localStorage.getItem('oozyView')||''}catch(e){}if(!v)return;var d=document.createElement('div');d.id='oozyViewBar';d.style.cssText='position:sticky;top:0;z-index:9999;display:flex;align-items:center;gap:10px;background:#6e2233;color:#ffe066;padding:8px 12px';var n=document.createElement('b');n.textContent=v;n.style.cssText='font-size:22px;letter-spacing:.5px';var t=document.createElement('span');t.textContent='백업 자료 보는 중 · 고칠 수 없음';t.style.cssText='font-size:13px;flex:1';var b=document.createElement('button');b.textContent='보기 끝내기';b.style.cssText='border:0;border-radius:99px;padding:6px 12px;font-size:13px;font-weight:700;background:#ffe066;color:#6e2233;cursor:pointer';b.onclick=function(){try{localStorage.removeItem('oozyView')}catch(e){}location.reload()};d.appendChild(n);d.appendChild(t);d.appendChild(b);document.body.insertBefore(d,document.body.firstChild)})();</script>
 </body>
 </html>
