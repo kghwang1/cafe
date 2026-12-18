@@ -293,6 +293,9 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 주휴 기준 = 계약시간과 그 주 실근무 중 적은 쪽 (실근무가 계약보다 적은 주는 실근무로)
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
+// 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-18 : 관리자 비밀번호 바꾸기 — /admin/pin (settings 'admin_pin' 해시. Cloudflare ADMIN_PIN 을 바꾸면 그 값으로 되돌아감)
+// 2026-12-18 : 직원 근무확인은 자기 기록만 — /week 가 직원에게는 본인 예정·근무기록·이름만 보냄
 // 2026-12-13 : 시간 명칭 통일 — 출퇴근시간(출근~퇴근) · 휴게시간 · 근로시간(= 출퇴근시간 - 휴게시간)
 // 2026-12-13 : 시급 % 입력(기본시급의 %), 이름을 정해 쓰는 시급 종류(settings 'wtypes', 기록 tag 'w:c1'), 12월부터 행사 시급 화면에서 뺌 (지난 달 계산은 그대로)
 // 2026-12-12 : 근무 확인(punch.confirmed) — 직원이 입력한 기록은 관리자가 확인(/admin/punch/confirm)해야 급여에 들어감. 관리자가 넣거나 고친 기록은 바로 확인됨. 예전 기록은 확인된 것으로 봄(confirmed 비어 있음)
@@ -377,6 +380,18 @@ const APP_KEYS = ['work', 'store', 'recipe', 'ledger', 'coffee', 'stock'];   // 
 const STAFF_DEFAULT_APPS = ['work', 'store', 'recipe', 'stock'];
 const appsOf = s => s.apps == null ? STAFF_DEFAULT_APPS.slice() : String(s.apps).split(',').filter(k => APP_KEYS.includes(k));
 const adminName = env => String(env.ADMIN_NAME || ADMIN_NAME_DEFAULT).trim();
+// 관리자 비밀번호: 앱에서 바꾼 번호(settings 'admin_pin', 해시로만 보관)가 있으면 그것, 없으면 Cloudflare 변수 ADMIN_PIN.
+// Cloudflare 의 ADMIN_PIN 을 다른 값으로 바꾸면 앱에서 바꾼 번호는 무시되고 새 ADMIN_PIN 으로 들어감 (비밀번호를 잊었을 때 되살리는 방법)
+const pinHash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('oozy-admin:' + s)))].map(x => x.toString(16).padStart(2, '0')).join('');
+async function adminPinOk(env, pin) {
+  pin = String(pin || '').trim();
+  if (!env.ADMIN_PIN || !pin) return false;
+  const base = String(env.ADMIN_PIN);
+  let o = null;
+  try { const r = await env.DB.prepare("SELECT v FROM settings WHERE k='admin_pin'").first(); o = r ? JSON.parse(r.v) : null; } catch (e) { }
+  if (o && o.pin && o.base === await pinHash(base)) return (await pinHash(pin)) === o.pin;
+  return pin === base;
+}
 async function auth(req, env) {
   const tok = (req.headers.get('X-Token') || '').trim();
   if (tok) {
@@ -388,7 +403,7 @@ async function auth(req, env) {
   }
   const pin = (req.headers.get('X-Pin') || '').trim();
   if (!pin) return null;
-  if (env.ADMIN_PIN && pin === String(env.ADMIN_PIN)) return { role: 'admin' };
+  if (await adminPinOk(env, pin)) return { role: 'admin' };
   const s = await env.DB.prepare('SELECT id,name,wage,color,apps FROM staff WHERE pin=? AND active=1 AND deleted=0').bind(pin).first();
   return s ? { role: 'staff', staff: s } : null;
 }
@@ -672,7 +687,7 @@ async function route(req, env) {
     const name = String(b.name || '').trim(), pin = String(b.pin || '').trim();
     if (!name || !pin) return err('이름과 비밀번호를 넣으세요.');
     let row = null;
-    if (env.ADMIN_PIN && name === adminName(env) && pin === String(env.ADMIN_PIN)) row = { role: 'admin', staff_id: null, name, apps: APP_KEYS.concat('admin') };
+    if (name === adminName(env) && await adminPinOk(env, pin)) row = { role: 'admin', staff_id: null, name, apps: APP_KEYS.concat('admin') };
     else {
       const s = await env.DB.prepare('SELECT * FROM staff WHERE name=? AND pin=? AND active=1 AND deleted=0').bind(name, pin).first();
       if (s) row = { role: 'staff', staff_id: s.id, name: s.name, apps: appsOf(s) };
@@ -719,6 +734,10 @@ async function route(req, env) {
       env.DB.prepare("SELECT v FROM settings WHERE k='template'"),
     ]);
     const owner = ownerKeys(parseTemplate(t.results[0]).grid);
+    if (me.role === 'staff') {                       // 직원은 자기 예정·근무기록만 (다른 직원 기록은 보내지 않음)
+      const sid = me.staff.id;
+      return json({ staff: a.results.filter(s => s.id === sid), schedules: b2.results.filter(r => r.staff_id === sid), punches: c.results.filter(r => r.staff_id === sid), owner });
+    }
     return json({ staff: a.results, schedules: b2.results, punches: c.results, owner });
   }
 
@@ -1309,7 +1328,7 @@ async function route(req, env) {
     const wage = Math.round(+b.wage || 0);
     if (!name) return err('이름을 입력하세요.');
     if (!/^\d{4,6}$/.test(pin)) return err('PIN은 숫자 4~6자리입니다.');
-    if (pin === String(env.ADMIN_PIN)) return err('관리자 PIN과 같은 번호는 쓸 수 없습니다.');
+    if (await adminPinOk(env, pin)) return err('관리자 PIN과 같은 번호는 쓸 수 없습니다.');
     if (wage < 1000) return err('시급을 확인하세요.');
     const dup = await env.DB.prepare('SELECT id FROM staff WHERE pin=? AND id!=?').bind(pin, +b.id || 0).first();
     if (dup) return err('다른 직원이 쓰는 PIN입니다.');
@@ -1439,6 +1458,27 @@ async function route(req, env) {
     await env.DB.prepare('UPDATE staff SET apps=? WHERE id=?').bind(list.join(','), +b.id).run();
     return json({ ok: true, apps: list });
   }
+  // 관리자 비밀번호 힌트 (관리자만 보고 고침 — 비밀번호 자체는 Cloudflare 변수 ADMIN_PIN)
+  if (p === '/admin/pinhint' && m === 'GET') return json({ hint: (await rawSet(env, 'admin_pin_hint')) || '' });
+  if (p === '/admin/pinhint' && m === 'POST') {
+    const hint = String(b.hint || '').trim().slice(0, 100);
+    if (hint && (await adminPinOk(env, hint.replace(/\s/g, '')) || (env.ADMIN_PIN && hint.replace(/\s/g, '').includes(String(env.ADMIN_PIN))))) return err('힌트에 비밀번호를 그대로 적을 수 없습니다.');
+    await env.DB.prepare("INSERT OR REPLACE INTO settings(k,v) VALUES('admin_pin_hint',?)").bind(hint).run();
+    return json({ ok: true, hint });
+  }
+  // 관리자 비밀번호 바꾸기: 지금 비밀번호 확인 후 새 번호를 해시로 저장 (이미 로그인한 기기는 그대로)
+  if (p === '/admin/pin' && m === 'POST') {
+    const cur = String(b.cur || '').trim(), pin = String(b.pin || '').trim();
+    if (!env.ADMIN_PIN) return err('Cloudflare 에 ADMIN_PIN 변수가 없어 바꿀 수 없습니다.');
+    if (!(await adminPinOk(env, cur))) return err('지금 비밀번호가 맞지 않습니다.');
+    if (!/^[0-9]{6,12}$/.test(pin)) return err('새 비밀번호는 숫자 6~12자리로 정하세요.');
+    if (pin === cur) return err('지금 비밀번호와 다른 번호로 정하세요.');
+    if (await env.DB.prepare('SELECT id FROM staff WHERE pin=? AND deleted=0').bind(pin).first()) return err('직원 비밀번호와 같은 번호는 쓸 수 없습니다.');
+    const hint = await rawSet(env, 'admin_pin_hint');
+    if (hint && hint.replace(/\s/g, '').includes(pin)) return err('힌트에 새 비밀번호가 들어 있습니다. 힌트를 먼저 바꾸세요.');
+    await env.DB.prepare("INSERT OR REPLACE INTO settings(k,v) VALUES('admin_pin',?)").bind(JSON.stringify({ pin: await pinHash(pin), base: await pinHash(String(env.ADMIN_PIN)), at: Date.now() })).run();
+    return json({ ok: true });
+  }
   // 직원 출근하기 버튼 사용 여부
   // 전체 백업: 모든 표를 한 번에 (로그인 기기 목록은 빼고)
   // 연습 계획: 이름을 붙여 서버에 보관 (settings 에 plan:<이름> = 내용, planmeta:<이름> = 목록용 요약)
@@ -1469,7 +1509,7 @@ async function route(req, env) {
   }
   if (p === '/admin/backup' && m === 'GET') {
     const tables = ['staff', 'schedule', 'punch', 'edit_request', 'punch_log', 'payslip', 'settings', 'contract', 'store_check', 'stock_item', 'stock_log'];
-    const res = await env.DB.batch(tables.map(t => env.DB.prepare('SELECT * FROM ' + t + (t === 'settings' ? " WHERE k NOT LIKE 'plan:%' AND k NOT LIKE 'planmeta:%'" : ''))));   // 연습 계획은 백업에 넣지 않음
+    const res = await env.DB.batch(tables.map(t => env.DB.prepare('SELECT * FROM ' + t + (t === 'settings' ? " WHERE k NOT LIKE 'plan:%' AND k NOT LIKE 'planmeta:%' AND k<>'admin_pin'" : ''))));   // 연습 계획·관리자 비밀번호는 백업에 넣지 않음
     const out = { app: 'oozy-work', version: 1, at: Date.now() };
     tables.forEach((t, i) => { out[t] = res[i].results; });
     return json(out);
@@ -1923,9 +1963,9 @@ function drawGrid(admin) {
   const mine = ME && ME.role === 'staff' ? ME.id : null;
   const plan = schedules.map(s => ({ ...s, kind: 'plan' }));
   const real = punches.map(p => ({ ...p, kind: 'real', end: p.end || (p.status === 'open' ? Math.max(now, p.start + 20 * MIN) : p.start + 30 * MIN) }));
-  // 근무시간표: 모든 사람의 예정 + 실제 / 출퇴근 기록: 직원은 본인 예정 + 본인 실제, 관리자는 전체 실제
-  const items = MODE === 'plan' ? plan.concat(real)
-    : mine ? plan.concat(real).filter(x => x.staff_id === mine) : real;
+  // 직원: 근무확인·기록하기 모두 본인 예정 + 본인 실제만 / 관리자: 근무표는 모든 사람의 예정 + 실제, 출퇴근 기록은 전체 실제
+  const items = mine ? plan.concat(real).filter(x => x.staff_id === mine)
+    : MODE === 'plan' ? plan.concat(real) : real;
   const H = (CFG.H1 - CFG.H0) * CFG.PX, y = t => (t - CFG.H0) * CFG.PX;
   let h = `<div class="tcol"><div class="ghead"></div><div style="position:relative;height:${H}px">`;
   for (let i = CFG.H0; i < CFG.H1; i++) h += `<div class="tlabel" style="top:${y(i) + CFG.PX / 2}px">${pad(i)}~${pad(i + 1)}</div>`; // 칸 가운데에 07~08
@@ -1942,7 +1982,7 @@ function drawGrid(admin) {
     owner.forEach(([a, b]) => h += `<div class="owner" style="top:${y(a)}px;height:${(b - a) * CFG.PX}px"></div>`);
     const past = ds < todayMs;                     // 근무기록: 지난 날은 예정을 지우고 실제 근무만 (관리자·직원 같음)
     const dayItems = items.filter(it => it.start < de && it.end > ds && !(past && it.kind === 'plan'));
-    if (MODE === 'plan') { // 예정 기준으로 아무도 없는 시간 표시
+    if (MODE === 'plan' && !mine) { // 예정 기준으로 아무도 없는 시간 표시 (관리자만)
       const dp = dayItems.filter(it => it.kind === 'plan');
       for (let t = o; t < c; t += 0.5) {
         const s = ds + t * HOUR, e = s + 30 * MIN;
@@ -1984,7 +2024,7 @@ function drawGrid(admin) {
     h += `</div></div>`;
   }
   $('#grid').innerHTML = `<div class="grid">${h}</div>`;
-  const shown = mine && MODE === 'real' ? staff.filter(s => s.id === mine) : staff.filter(s => s.active);
+  const shown = mine ? staff.filter(s => s.id === mine) : staff.filter(s => s.active);
   $('#legend').innerHTML = shown.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')
     + `<span><i style="border:1.5px solid #777;background:#fff"></i>예정</span><span><i style="background:#7777;border:1.5px solid #555"></i>▶실제</span>`
     ;
