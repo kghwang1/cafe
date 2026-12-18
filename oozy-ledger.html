@@ -703,11 +703,12 @@ function save(){
   }, 350);
 }
 function nowT(){ return new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}) }
-function setStatus(t){ const el=document.getElementById('hSt'); if(el) el.textContent=t }
+let ledSt='';                            // 자료 화면 자체의 상태 글 (개업자료 탭에서는 개업자료 상태를 보여 줌)
+function setStatus(t){ ledSt=t; const el=document.getElementById('hSt'); if(el && !(typeof tab!=='undefined' && tab==='opening')) el.textContent=t }
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue='' } });
 
 /* ───────── 서버(공유) 저장 ───────── */
-const APPVER = 'H4.1';
+const APPVER = 'H4.2';
 const LIBKEY = 'oozy_ledger_lib_v1';
 const DATASHEET = '_data', DATATAG = 'CHURCH_LEDGER_V1';
 const XLSXMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1273,10 +1274,30 @@ function showEmbed(k){
     const f=document.createElement('iframe'); f.dataset.k=k;
     f.src = src + (src.indexOf('?')>=0?'&':'?') + 'v=' + encodeURIComponent(APPVER);
     f.style.cssText='width:100%;border:0;display:block;background:transparent';
+    f.onload=()=>embSync();
     box.appendChild(f);
   }
   fitEmbed();
-}   // 백업: 관리자만, 누르면 근무관리 백업 화면으로. ⚙(설정) 탭은 카페에 필요 없어 뺌
+}
+/* 개업자료 탭: 위쪽 [열람]·[저장] 버튼이 아래 개업자료 화면을 다룬다 */
+function embApi(){ try{ const f=document.querySelector('#embedBox iframe[data-k="opening"]');
+  return f && f.contentWindow && f.contentWindow.embApi ? f.contentWindow.embApi : null }catch(e){ return null } }
+function embSync(){
+  if(screen!=='app' || tab!=='opening') return;
+  const a=embApi(), st=a? a.st() : null, box=document.getElementById('hSave'), sEl=document.getElementById('hSt');
+  if(!box) return;
+  if(!st || !st.app){
+    box.innerHTML='<button class="nsave alt" disabled>열람</button><button class="nsave" disabled>저장</button>';
+    if(sEl) sEl.textContent='여는 중…'; return;
+  }
+  box.innerHTML = (st.canLock? `<button id="embLock" class="nsave ${st.locked?'alt':''}">${st.locked?'열람':'작성'}</button>` : '')
+    + (st.canSave? `<button id="embSave" class="nsave" ${st.busy?'disabled':''}>${st.busy?'저장 중…':'저장'}</button>` : '');
+  const l=document.getElementById('embLock'); if(l) l.onclick=()=>a.lock();
+  const v=document.getElementById('embSave'); if(v) v.onclick=()=>a.save();
+  if(sEl) sEl.textContent=st.status;
+}
+window.embSync=embSync;
+   // 백업: 관리자만, 누르면 근무관리 백업 화면으로. ⚙(설정) 탭은 카페에 필요 없어 뺌
 function canApp(k){ if(!/^https?:/.test(location.protocol)) return true;
   try{ var a=JSON.parse(localStorage.getItem('oozyAuth')||'null'); return !!(a&&a.apps&&a.apps.indexOf(k)>=0) }catch(e){ return false } }
 function isAdmin(){ if(!/^https?:/.test(location.protocol)) return true;
@@ -1522,6 +1543,8 @@ function render(){
   if(nex) nex.onclick = exitApp;
   const nlk = document.getElementById('navLock');
   if(nlk) nlk.onclick = ()=>{ locked=!locked; render() };
+  if(tab==='opening') embSync();
+  else { const sEl=document.getElementById('hSt'); if(sEl) sEl.textContent=ledSt }
   document.getElementById('deptFiles').onchange = e=>{ openDeptFiles(e.target.files); e.target.value='' };
   document.getElementById('myFile').onchange = e=>{ if(e.target.files[0]) openMyFile(e.target.files[0]); e.target.value='' };
   bind();

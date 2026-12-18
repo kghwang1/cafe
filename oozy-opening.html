@@ -341,6 +341,14 @@ ol.steps small{color:var(--mute);display:block}
 .homeln.dark{color:var(--ink2,#4a5468);background:#eef0f3;margin:0 0 12px}
 @media print{.homeln{display:none!important}}
 html.embed .homeln{display:none!important}
+/* 자료 화면 안: 녹색 바탕·제목·열람/저장 줄을 없애고(자료 화면 위쪽 버튼을 씀), 메뉴는 버튼 모양 */
+html.embed header,html.embed body.viewing header{background:transparent!important;color:var(--ink);padding:12px 0 0}
+html.embed .hd,html.embed .ttl{display:none!important}
+html.embed nav{gap:6px;flex-wrap:wrap;overflow:visible}
+html.embed nav button,html.embed body.viewing nav button:not(.on){background:#fff;color:var(--ink2);opacity:1;border:1px solid var(--line);border-radius:8px;padding:7px 16px}
+html.embed nav button:hover{background:#f3f4f7}
+html.embed nav button.on,html.embed body.viewing nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+html.embed main{padding-top:14px}
 #hTitle{white-space:nowrap}
 @media (max-width:440px){header .homeln{padding:5px 8px;margin-right:6px}header .homeln .ht{display:none}#hTitle{font-size:18px}#hTitle span{display:none}.ttl{gap:8px}.ttl #hSave{gap:5px}.ttl button.nsave{padding:6px 11px}}
 </style>
@@ -708,7 +716,7 @@ function setStatus(t){ const el=document.getElementById('hSt'); if(el) el.textCo
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue='' } });
 
 /* ───────── 서버(공유) 저장 ───────── */
-const APPVER = 'H3.6';
+const APPVER = 'H3.7';
 const LIBKEY = 'oozy_opening_lib_v1';
 const DATASHEET = '_data', DATATAG = 'CHURCH_LEDGER_V1';
 const XLSXMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -3931,6 +3939,19 @@ function readOldExcel(wb){
   offloadSoon(8000);                                 // 장부 안에 남은 사진이 있으면 천천히 옮긴다
 })();
 /* 드라이브 사진 주소가 막히면 다른 주소로 한 번 더 시도한다 */
+/* 자료 화면 안에 들어가 있을 때: 자료 화면 위쪽 [열람]·[저장] 버튼이 이 화면을 다룬다 */
+window.embApi = {
+  st(){ return {app:screen==='app', locked:locked, busy:srvBusy,
+    canLock:(authRole==='home' && !ro), canSave:!(ro||guideMode==='view'),
+    status:(document.getElementById('hSt')||{}).textContent||''} },
+  lock(){ const b=document.getElementById('navLock'); if(b) b.click() },
+  save(){ const b=document.getElementById('navSave'); if(b && !b.disabled) b.click() }
+};
+function embNotify(){ try{ if(window.parent!==window && window.parent.embSync) window.parent.embSync() }catch(e){} }
+{ const r0=render, m0=markSaveBtn, s0=setStatus;
+  render=function(){ const v=r0.apply(this,arguments); embNotify(); return v };
+  markSaveBtn=function(){ const v=m0.apply(this,arguments); embNotify(); return v };
+  setStatus=function(){ const v=s0.apply(this,arguments); embNotify(); return v }; }
 document.addEventListener('error', function(ev){
   const el=ev.target;
   if(!el || el.tagName!=='IMG' || el.dataset.alt) return;
