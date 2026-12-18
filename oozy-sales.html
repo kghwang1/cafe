@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.6">
+<meta name="app-version" content="2026-12-19.7">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -365,7 +365,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.6';
+const APP_VERSION = '2026-12-19.7';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -444,7 +444,8 @@ const SALES_PART = {'2026-10-26':[21,22],'2026-11-03':[21,22],'2026-11-07':[21,2
 const SALES_NOTE = {'2026-10-26':'21:48 조회 — 21시 이후 일부 미반영','2026-11-03':'21:33 조회 — 21시 이후 미반영','2026-11-07':'21:38 조회 — 21시 이후 일부 미반영','2026-11-08':'17:09 조회 — 17시 이후 미반영','2026-11-11':'21:27 조회 — 21시 이후 일부 미반영','2026-11-09':'21:38 조회 — 21시 이후 미반영','2026-11-12':'21:34 조회 — 21시 이후 미반영','2026-11-13':'21:35 조회 — 21시 이후 일부 미반영 (6시 2,000원은 7시 이전이라 표에서 빠짐)','2026-11-10':'21:34 조회 — 21시 이후 미반영','2026-11-14':'21:51 조회 — 21시 이후 일부 미반영','2026-11-16':'21:36 조회 — 21시 이후 일부 미반영','2026-11-25':'21:08 조회 — 21시 이후 미반영','2026-11-26':'21:40 조회 — 21시 일부, 22시 미반영','2026-11-27':'20:57 조회 — 20시 일부, 21시 이후 미반영','2026-11-28':'21:11 조회 — 21시 일부, 22시 미반영','2026-12-12':'21:33 조회 — 21시 일부, 22시 미반영','2026-12-17':'21:28 조회 — 21시 일부, 22시 미반영'};
 const WKN = ['일','월','화','수','목','금','토'];
 let salesMon = '', salesCharts = [], chartJsLoading = false;
-let salesWd = -1;                                // 1번 그래프에서 고른 요일 (월=0 … 일=6, -1 = 전체)
+const todayWd = () => (new Date().getDay()+6)%7;   // 오늘 요일 (월=0 … 일=6)
+let salesWd = todayWd();                         // 1번 그래프에서 고른 요일 — 처음엔 오늘 요일 (-1 = 전체)
 /* ── 그래프 모양 — 네 그래프 모두 여기만 고치면 됩니다 ──
    STEP  : 'middle' 계단형(기본) · false 로 하면 곡선으로 돌아갑니다
    LINE_W: 선 두께(그래프1·3·4) · LINE_W2: 여러 줄이 겹치는 그래프2 두께
@@ -650,7 +651,7 @@ function anMonTable(){
 }
 function bindSales(){
   const sel = document.getElementById('slMon');
-  if(sel) sel.onchange = ()=>{ salesMon = sel.value; salesOff = {}; salesWd = -1; render() };
+  if(sel) sel.onchange = ()=>{ salesMon = sel.value; salesOff = {}; salesWd = todayWd(); render() };
   const go = ()=>{ try{ drawSales() }catch(e){ console.error(e) } };
   if(window.Chart) return go();
   if(chartJsLoading) return;
