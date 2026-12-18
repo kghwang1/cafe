@@ -2585,17 +2585,19 @@ async function renderAdmin() {
   const [sf, rq] = await Promise.all([run(() => api('/admin/staff')), run(() => api('/admin/requests'))]);
   STAFF = sf || []; const reqs = rq || [];
   PREWEEK = wk;
+  const BAKONLY = !ADMPRAC && TAB === 'bak';        // 백업은 홈 → 자료 → 백업 에서만 들어옴 (근무·급여 탭에는 없음)
   const tabs = ADMPRAC ? [['tpl', tplTabLabel()], ['staff', '직원']]            // 계획수립: 주간근무표 + 이 계획의 직원
-    : [['tpl', tplTabLabel()], ['punch', '확인/수정'], ['grid', '근무확인'], ['pay', '급여'], ['staff', '직원'], ['bak', '백업']];   // 수정요청 탭은 없앰
+    : BAKONLY ? [['bak', '백업']]
+    : [['tpl', tplTabLabel()], ['punch', '확인/수정'], ['grid', '근무확인'], ['pay', '급여'], ['staff', '직원']];   // 수정요청 탭은 없앰, 백업은 자료 메뉴로 옮김
   if (!tabs.some(([k]) => k === TAB)) TAB = tabs[0][0];
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
-  $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : '관리자'}</h1>${ADMPRAC
+  $('#app').innerHTML = `<div class="wrap"><div class="top${ADMPRAC ? ' pl' : ''}"><div class="plhead"><h1>${ADMPRAC ? '계획수립' : BAKONLY ? '백업' : '관리자'}</h1>${ADMPRAC
       ? `<span class="plbtns">${pnames.map(n => `<button class="sm${n === PLAN ? ' on' : ''}" data-plan="${esc(n)}">${esc(n)}</button>`).join('')}<button class="sm" id="plNew">＋ 새 계획</button></span>` : ''}</div>
       <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${ADMPRAC
       ? '<button class="sm" id="plSave" style="background:#1f4d34;color:#fff">저장</button><button class="sm" id="plDel">삭제</button><button class="sm pri" id="pracEnd">홈</button>'
       : `<a class="homebtn" href="./">🏠 홈</a><button class="sm" id="out">로그아웃</button>`}</span></div>
     ${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">계획마다 <b>직원 구성</b>과 <b>주간근무표</b>가 따로 저장됩니다 (바꾸면 자동 저장). 새 계획은 실제 직원으로 시작하며, 실제 운영에는 반영되지 않습니다.</div>` : ''}
-    <div class="tabs admintabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div><div id="body"></div></div>`;
+    ${BAKONLY ? '' : `<div class="tabs admintabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>`}<div id="body"></div></div>`;
   if ($('#out')) $('#out').onclick = logout;
   if ($('#pracEnd')) $('#pracEnd').onclick = endAdminPractice;
   if ($('#plSave')) $('#plSave').onclick = async () => { PLAN_CHG = true; if (await flushPlan()) toast(`「${PLAN}」 계획을 저장했습니다`); };
