@@ -706,7 +706,7 @@ function setStatus(t){ const el=document.getElementById('hSt'); if(el) el.textCo
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue='' } });
 
 /* ───────── 서버(공유) 저장 ───────── */
-const APPVER = 'H3.6';
+const APPVER = 'H3.7';
 const LIBKEY = 'oozy_ledger_lib_v1';
 const DATASHEET = '_data', DATATAG = 'CHURCH_LEDGER_V1';
 const XLSXMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1243,10 +1243,12 @@ function orphanCount(){
 }
 
 /* ───────── 렌더 ───────── */
-const TABS = [['memo','보관 자료'],['coffee','커피 회사'],['todo','할일'],['data','⚙']];
+const TABS = [['memo','보관 자료'],['backup','백업'],['coffee','커피 회사'],['todo','할일'],['data','⚙']];   // 백업: 관리자만, 누르면 근무관리 백업 화면으로
 function canApp(k){ if(!/^https?:/.test(location.protocol)) return true;
   try{ var a=JSON.parse(localStorage.getItem('oozyAuth')||'null'); return !!(a&&a.apps&&a.apps.indexOf(k)>=0) }catch(e){ return false } }
-function canTab(k){ return k==='coffee' ? canApp('coffee') : canApp('ledger') }
+function isAdmin(){ if(!/^https?:/.test(location.protocol)) return true;
+  try{ var a=JSON.parse(localStorage.getItem('oozyAuth')||'null'); return !!(a&&a.role==='admin') }catch(e){ return false } }
+function canTab(k){ return k==='backup' ? isAdmin() : k==='coffee' ? canApp('coffee') : canApp('ledger') }
 function vTabs(){ return TABS.filter(([k])=>canTab(k) && !(k==='data' && (guideMode==='view'||ro)) && !(k==='todo' && ro)) }
 const COFFEE_LINKS = [
   ['📊','비교보드','커피 회사 비교','https://kghwang1.github.io/coffee-board/'],
@@ -1315,6 +1317,9 @@ function render(){
     ({coffee:vCoffee,todo:vTodo,guide:vGuide,budget:vBudget,ledger:vLedger,settle:vSettle,next:vNext,plan:vPlan,memo:vMemo,data:vData,browse:vBrowse,print:vPrint})[tab]();
   document.querySelectorAll('#nav button[data-tab]').forEach(b=>b.onclick=()=>{
     const k=b.dataset.tab;
+    if(k==='backup'){                                 // 백업은 근무관리 서버 자료 — 백업 화면으로 이동
+      if(memoPending() && !confirm('자료 탭에 아직 [완료]를 누르지 않은 입력이 있습니다.\n다른 화면으로 가면 사라집니다. 계속할까요?')) return;
+      location.href='https://kghwang1.github.io/cafe/oozy-work.html?tab=bak'; return }
     if(k==='plan' && tab!=='plan'){ planEdit=null; planImg=''; planDraft=null; planOpen=true }
     if(k!=='memo' && memoPending() &&
        !confirm('자료 탭에 아직 [완료]를 누르지 않은 입력이 있습니다.\n다른 탭으로 가면 사라집니다. 계속할까요?')) return;
