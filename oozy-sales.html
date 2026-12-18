@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.2">
+<meta name="app-version" content="2026-12-19.3">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -365,7 +365,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.2';
+const APP_VERSION = '2026-12-19.3';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -591,7 +591,7 @@ function vSales(){
   <div class="card"><h2>3. ${sMonLabel(mon)} 요일별 순매출 <span class="hint" style="display:inline">천원</span></h2>
     <div style="position:relative;height:260px;margin-top:4px"><canvas id="slC4"></canvas></div>
     <div id="slLg4" class="wklg"></div>
-    <p class="hint" style="margin:8px 0 0">${mon==='ALL'?'전체 기간의':sMonLabel(mon)+'의'} 주 단위 매출입니다. 월요일을 한 주의 시작으로 보며, 이번 주는 막대, 다른 주는 주마다 선 하나로 보여 줍니다 (지난주가 가장 굵은 선). ${mon==='ALL'?'':'달에 걸친 주는 '+sMonLabel(mon)+'에 든 날만 셉니다. '}아직 지나지 않았거나 자료가 없는 요일은 비어 있습니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">${mon==='ALL'?'전체 기간의':sMonLabel(mon)+'의'} 주 단위 매출입니다. 월요일을 한 주의 시작으로 보고, 그 달에 하루라도 걸친 주부터 1주로 셉니다 (지출분석과 같음). 이번 주는 막대, 다른 주는 주마다 선 하나로 보여 줍니다 (지난주가 가장 굵은 선). ${mon==='ALL'?'':'달에 걸친 주는 '+sMonLabel(mon)+'에 든 날만 셉니다. '}아직 지나지 않았거나 자료가 없는 요일은 비어 있습니다.</p></div>
   <div class="card"><h2>분석</h2>
     <h3 style="font-size:14px;margin:12px 0 2px">시간대별</h3><ul style="margin:0;padding-left:18px">${li(tx.h)}</ul>
     <h3 style="font-size:14px;margin:18px 0 6px">일별 <span class="hint" style="display:inline">${sMonLabel(mon)}</span></h3>${anDayTable(days, sMonLabel(mon))}
@@ -675,7 +675,7 @@ function salesDayBtns(days){
 function drawSales(){
   salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts=[];
   if(!document.getElementById('slC1')) return;
-  const days = sSel();
+  const days = sSel(), mon = sCurMon();
   const lab = SALES_HOURS.map(h=>String(h));
   const base = (ytitle)=>({responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
     tooltip:{callbacks:{label:c=> (c.dataset.label? c.dataset.label+' ':'')+kWon(c.parsed.y)}}},
@@ -721,8 +721,9 @@ function drawSales(){
   const wv = (mon0,j)=>{ const d=dayOfWeek(mon0,j); return SALES[d] && inSel[d] ? sTotal(d)/1000 : null };
   if(cw){
     const tw = monOf(isoOf(new Date()));                                     // 오늘이 든 주
-    const relName = k => { const n = Math.round((new Date(tw+'T00:00:00') - new Date(k+'T00:00:00'))/(7*86400000));
-      return n===0 ? '이번주' : n===1 ? '지난주' : n>1 ? n+'주 전' : '' };
+    // 주 이름: 그 달의 몇째 주 (지출분석과 같이 그 달에 하루라도 걸친 주부터 1주). 오늘이 든 주는 (이번 주)
+    const relName = k => { const m = mon==='ALL' ? dayOfWeek(k,6).slice(0,7) : mon, n = monWeeks(m).indexOf(k) + 1;
+      return (mon==='ALL' ? (+m.slice(5,7))+'월 ' : '') + n + '주' + (k===tw ? '(이번 주)' : '') };
     const wSpan = k => { const e = dayOfWeek(k,6), s1 = (+k.slice(5,7))+'/'+(+k.slice(8,10));
       return s1+'~'+(e.slice(5,7)===k.slice(5,7) ? '' : (+e.slice(5,7))+'/')+(+e.slice(8,10)) };   // 12/14~20 · 11/30~12/6
     const wDays = k => [0,1,2,3,4,5,6].map(j=>dayOfWeek(k,j)).filter(d=>SALES[d] && inSel[d]);
@@ -730,14 +731,14 @@ function drawSales(){
     const WCOL = ['#eb6834','#1baf7a','#6250d6','#eda100','#e34948','#0e8fa8','#8a5a2b','#c2417a','#4b7f2f','#7a7a7a'];
     const wk = past.map((k,i)=>({k, col:WCOL[i%WCOL.length], name:relName(k)+' '+weekSpan(k), w:i===0?LINE_W:Math.max(1.5,LINE_W*0.6)}));
     const lg4 = document.getElementById('slLg4');
-    if(lg4) lg4.innerHTML = [{k:cw,col:'#2a78d6',bar:1}].concat(wk).map(x=>{
+    if(lg4) lg4.innerHTML = wk.slice().reverse().concat([{k:cw,col:'#2a78d6',bar:1}]).map(x=>{   // 1주부터 차례로, 이번 주(막대)는 맨 끝
         const ds = wDays(x.k), t = ds.reduce((s,d)=>s+sTotal(d),0);
         return `<span class="sw" style="${x.bar?'border:2px solid '+x.col:'background:'+x.col}"></span>`
-          + `<span class="wn">${esc(relName(x.k)||'주')}</span><span class="wp">${wSpan(x.k)}</span>`
+          + `<span class="wn">${esc(relName(x.k))}</span><span class="wp">${wSpan(x.k)}</span>`
           + `<span class="wd">(${ds.length}일)</span><span class="wa">₩ ${won(t)}</span>` }).join('');
     const wkOf = [cw].concat(wk.map(x=>x.k));
     mk('slC4',{data:{labels:WD_LAB,datasets:[
-      {type:'bar',label:'이번 주',data:WD_LAB.map((_,j)=>wv(cw,j)),backgroundColor:'rgba(42,120,214,0)',borderColor:'#2a78d6',borderWidth:2,borderSkipped:false,borderRadius:5,maxBarThickness:52,order:9}]
+      {type:'bar',label:relName(cw),data:WD_LAB.map((_,j)=>wv(cw,j)),backgroundColor:'rgba(42,120,214,0)',borderColor:'#2a78d6',borderWidth:2,borderSkipped:false,borderRadius:5,maxBarThickness:52,order:9}]
       .concat(wk.map((x,i)=>({type:'line',label:x.name,data:WD_LAB.map((_,j)=>wv(x.k,j)),borderColor:x.col,backgroundColor:x.col,borderWidth:x.w,
         tension:CURVE,pointRadius:i===0?4:3,spanGaps:false,order:i+1})))},
       options:Object.assign(base(''),{plugins:{legend:{display:false},tooltip:{displayColors:true,
