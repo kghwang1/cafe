@@ -2,6 +2,7 @@
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&(a.apps.indexOf('ledger')>=0||a.apps.indexOf('coffee')>=0)&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>우지커피 자료</title>
+<script>try{if(new URLSearchParams(location.search).get('tab')==='todo')document.title='우지커피 할일'}catch(e){}</script>
 <style>
 :root{
   --ink:#1c2333; --ink2:#4a5468; --mute:#8792a8;
@@ -708,7 +709,7 @@ function setStatus(t){ ledSt=t; const el=document.getElementById('hSt'); if(el &
 window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.returnValue='' } });
 
 /* ───────── 서버(공유) 저장 ───────── */
-const APPVER = 'H4.2';
+const APPVER = 'H4.3';
 const LIBKEY = 'oozy_ledger_lib_v1';
 const DATASHEET = '_data', DATATAG = 'CHURCH_LEDGER_V1';
 const XLSXMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1254,7 +1255,10 @@ function orphanCount(){
 }
 
 /* ───────── 렌더 ───────── */
-const TABS = [['memo','보관 자료'],['backup','백업'],['opening','개업자료'],['coffee','커피 회사'],['todo','할일']];
+// 할일은 홈의 '할일' 메뉴(?tab=todo)로 따로 열림 — 그때는 할일 화면 하나만 보여 줌
+const TODO_ONLY = (function(){ try{ return new URLSearchParams(location.search).get('tab')==='todo' }catch(e){ return false } })();
+const TABS = TODO_ONLY ? [['todo','할일']] : [['memo','보관 자료'],['backup','백업'],['opening','개업자료'],['coffee','커피 회사']];
+const APPNAME = TODO_ONLY ? '할일' : '자료';
 // 백업·개업자료는 다른 화면을 이 화면 아래에 그대로 띄움 (한 번 연 화면은 탭을 오가도 그대로 유지)
 const EMB = {backup:'oozy-work.html?tab=bak', opening:'oozy-opening.html'};
 function fitEmbed(){
@@ -1335,7 +1339,7 @@ function render(){
   const hT=document.getElementById('hTitle');
   hT.textContent = ro
     ? `${S.meta.year}년 ${roName} 자료열람`
-    : (authRole==='home' ? '자료'
+    : (authRole==='home' ? APPNAME
                          : `${S.meta.year}년 ${S.meta.dept||'부서'} 회계장부`);
   const vb=document.createElement('span');             // 제목 옆 버전 표시
   vb.textContent='v'+APPVER;
@@ -1344,12 +1348,12 @@ function render(){
   document.getElementById('hSub').textContent = (authRole==='home') ? '' : (S.meta.church || '');
   document.body.classList.toggle('viewing', !!(ro || guideMode==='view'));
 
-  document.getElementById('nav').innerHTML =
+  document.getElementById('nav').innerHTML = TODO_ONLY ? '' :
     vTabs()
         .map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')
     ;
-  document.getElementById('hSave').innerHTML =
-    ((authRole==='home' && !ro)
+  document.getElementById('hSave').innerHTML = TODO_ONLY ? '' :   // 할일 화면은 카드 안 [저장]만
+    ((authRole==='home' && !ro && !TODO_ONLY)
       ? `<button id="navLock" class="nsave ${locked?'alt':''}">${locked?'열람':'작성'}</button>` : '')
     + ((ro||guideMode==='view') ? '' : (srvBusy?'<button id="navSave" class="nsave" disabled>저장 중…</button>':'<button id="navSave" class="nsave">저장</button>'))
     + (authRole==='home' ? '' : '<button id="navExit" class="nsave alt">종료</button>');   // 자료 앱은 종료 버튼 없음 (홈 버튼 사용)
@@ -1601,7 +1605,7 @@ function vCover(){
     <div class="lg-card">
       <a class="homeln dark" href="./">🏠 홈</a>
       <div class="lg-church">우지커피 용강점</div>
-      <h1 class="lg-title">자료</h1>
+      <h1 class="lg-title">${APPNAME}</h1>
       <p class="lg-busy" style="margin:6px 0 0">결산 화면을 여는 중입니다…</p>
     </div>
   </div>`;
@@ -1610,7 +1614,7 @@ function vCover(){
     <div class="lg-card">
       <a class="homeln dark" href="./">🏠 홈</a>
       <div class="lg-church">우지커피 용강점</div>
-      <h1 class="lg-title">자료</h1>
+      <h1 class="lg-title">${APPNAME}</h1>
 
       ${authRole?`
       <div class="lg-sec">

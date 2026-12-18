@@ -136,12 +136,13 @@ header h1 .ver{font-size:12px;font-weight:500;opacity:.7;letter-spacing:0;align-
 <script>
 // ===== 설정: 앱 주소는 여기서 바꾸세요 =====
 const CFG = {
-  VERSION: '12.19.-v.19',                                   // 전체 버전 (여기에만 표시): 홈·근무·매장관리·레시피·카페운영 중 하나라도 고치면 그날 날짜로 번호를 올림
+  VERSION: '12.19.-v.20',                                   // 전체 버전 (여기에만 표시): 홈·근무·매장관리·레시피·카페운영 중 하나라도 고치면 그날 날짜로 번호를 올림
   OPEN_DATE: '2026-10-21',                                   // 오픈일
   API: 'https://oozy-work.kghwang1.workers.dev',             // 근무관리 Worker (사장님 PIN 확인용)
   HOURS: '07:00~22:00',
   APPS: [   // key/perm: 서버(worker.js)의 APP_KEYS 와 같아야 함. perm 은 문자열 또는 배열(하나라도 있으면 보임)
     { key: 'work', name: '근무 · 급여', ic: '🕐', bg: '#e3f1e8', url: 'https://kghwang1.github.io/cafe/oozy-work.html' },
+    { key: 'todo', perm: 'ledger', name: '할일', ic: '✅', bg: '#e8f4ea', url: 'https://kghwang1.github.io/cafe/oozy-ledger.html?tab=todo' },
     { key: 'store', name: '오픈 마감', ic: '🧽', bg: '#e6f3f5', url: 'https://kghwang1.github.io/cafe/oozy-store.html' },
     { key: 'stock', name: '재고관리', ic: '📦', bg: '#f1ecd2', url: 'https://kghwang1.github.io/cafe/oozy-stock.html' },
     { key: 'device', perm: 'store', name: '기기관리', ic: '🔧', bg: '#e9e6f3', url: 'https://kghwang1.github.io/cafe/oozy-device.html',
@@ -306,7 +307,7 @@ function renderLogin() {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { e.textContent = j.error || '로그인하지 못했습니다'; $('#lgB').disabled = false; return; }
       ls.set(TK, j.token); ls.set('oozyView', null); AUTH = fixAuth({ role: j.role, name: j.name, apps: j.apps }); ls.set(AK, JSON.stringify(AUTH)); render();
-      const back = need && AUTH.apps.includes(need) && CFG.APPS.find(x => [].concat(x.perm || x.key).includes(need)); if (back) location.replace(back.url);   // 가려던 메뉴로
+      const back = need && AUTH.apps.includes(need) && CFG.APPS.find(x => x.key !== 'todo' && [].concat(x.perm || x.key).includes(need)); if (back) location.replace(back.url);   // 가려던 메뉴로
     } catch (err) { e.textContent = '서버에 연결하지 못했습니다. 인터넷을 확인하세요'; $('#lgB').disabled = false; }
   };
   $('#lgB').onclick = go; $('#lgP').onkeydown = ev => { if (ev.key === 'Enter') go(); }; $('#lgN').onkeydown = ev => { if (ev.key === 'Enter') $('#lgP').focus(); };
