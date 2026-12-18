@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.3">
+<meta name="app-version" content="2026-12-19.4">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -365,7 +365,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.3';
+const APP_VERSION = '2026-12-19.4';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1168,10 +1168,9 @@ function vCost(){
   const pay = COST.pay || { total:0, staff:[] };
   return head + `
   <div class="card"><h2>${mlab} 매출 <span class="hint" style="display:inline">매출분석 자료에서 자동</span></h2>
-    <table><thead><tr><th>주</th><th>기간</th><th class="c">영업일</th><th class="n">순매출</th></tr></thead><tbody>
-    ${wks.map((k,i)=>`<tr><td>${i+1}주</td><td class="nw">${wkRange(mon,k)}</td><td class="c">${sw[i].n||'-'}</td><td class="n">${sw[i].n?won(sw[i].tot)+'원'+(sw[i].part?' *':''):'-'}</td></tr>`).join('')}
-    <tr class="tot"><td colspan="2">매출 계</td><td class="c">${sdays}일</td><td class="n" id="cSales" data-v="${stot}">${won(stot)}원</td></tr></tbody></table>
-    ${sw.some(x=>x.part)?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있는 주 (실제는 조금 더 큼)</p>':''}
+    <table><thead><tr><th class="c">영업일</th><th class="n">순매출 계</th></tr></thead><tbody>
+    <tr class="tot"><td class="c">${sdays}일</td><td class="n" id="cSales" data-v="${stot}">₩ ${won(stot)}${sw.some(x=>x.part)?' *':''}</td></tr></tbody></table>
+    ${sw.some(x=>x.part)?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제는 조금 더 큼)</p>':''}
     ${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}</div>
 
   <div class="card"><h2>${mlab} 지출</h2>
