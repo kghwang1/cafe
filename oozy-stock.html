@@ -6,7 +6,7 @@
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('stock')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=stock');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>우지커피 재고관리</title>
-<meta name="app-version" content="2026-12-19.4">
+<meta name="app-version" content="2026-12-19.5">
 <meta http-equiv="Cache-Control" content="no-cache">
 <style>
 :root{
@@ -108,7 +108,7 @@ main{max-width:860px;margin:0 auto;padding:8px 12px 80px}
 .tr.th span{text-align:center;white-space:nowrap}
 .tr.th .c1{text-align:left}
 .tr.done{background:var(--less-bg)}
-.c1{min-width:0;font-weight:600;font-size:.7em;line-height:1.25;word-break:break-word}
+.c1{min-width:0;font-weight:600;font-size:.91em;line-height:1.25;word-break:break-word}
 .c1 small{display:block;font-weight:400;font-size:.8em;color:var(--muted);line-height:1.25}
 .tr input{width:100%;min-width:0;background:var(--paper);color:var(--ink);border:1.5px solid var(--line);border-radius:7px;
   padding:6px 2px;font-size:13px;min-height:40px;text-align:center}
@@ -293,7 +293,7 @@ header .tab.on{opacity:1;background:var(--paper)!important;color:#2f5d50!importa
 <div class="savebar" id="saveBar" hidden><span id="saveTx">저장하지 않은 내용이 있습니다</span><button id="saveBtn">저장</button></div>
 <script>
 (function () {
-  const APP_VERSION = '2026-12-19.4';
+  const APP_VERSION = '2026-12-19.5';
   let latest = null;
   async function checkUpdate() {
     if (!/^https?:/.test(location.protocol)) return;
