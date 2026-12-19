@@ -3598,7 +3598,8 @@ function slipDetailHTML(s) {
     <tr class="tot"><th colspan="3">실지급액</th><td>${won(d.net)}</td></tr></table>`;
 }
 function slipHTML(s, month, label) {
-  return `<div class="slip"><h2>( ${+month.slice(5, 7)} 월 ) 임금 명세서</h2>
+  const conf = !!s.confirmedAt || /stamp ok/.test(label || '');          // 확정한 명세서: 임금명세서, 확정 전: 예상 임금
+  return `<div class="slip"><h2>( ${+month.slice(5, 7)}월 ) ${conf ? '임금명세서' : '예상 임금'}</h2>
     ${label ? `<div style="text-align:center;margin:-8px 0 12px">${label}</div>` : ''}
     <div class="meta"><span>직원명: <b>${esc(s.name)}</b> 님</span><span style="margin-left:auto;color:#666;font-size:12.5px">${month.slice(0, 4)}년 ${+month.slice(5, 7)}월분</span></div>
     <table class="t6"><tr><th>근로일수</th><th>계약시간</th>${slipIsNew(month) ? '<th>근로시간</th>' : '<th>총 근로시간</th><th>휴게시간</th><th>유급 근로시간</th>'}<th>시급</th></tr>
@@ -3687,7 +3688,7 @@ async function savePdf(file, name) {
 async function slipCanvas(s, month) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:-10000px;top:0;width:720px;background:#fff;z-index:-1';
-  box.innerHTML = slipHTML(s, month, `${+month.slice(5, 7)}월`);
+  box.innerHTML = slipHTML(s, month, s.confirmedAt ? `<span class="stamp ok">확정 ${ymd(s.confirmedAt)}</span>` : '<span class="stamp wip">확정 전</span>');
   const el = box.firstElementChild; if (el) el.style.cssText += ';box-shadow:none;border-radius:0;max-width:none;margin:0';
   document.body.appendChild(box);
   try {
