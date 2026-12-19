@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.35">
+<meta name="app-version" content="2026-12-19.36">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:inline;font-size:11.5px;font-weight:400;color:var(--mute);margin-
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.35';
+const APP_VERSION = '2026-12-19.36';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1546,16 +1546,19 @@ function totDraw(){                              // 누계 — 월별 지출을 
     .sort((x,y)=>sumOf(x)-sumOf(y));                                 // 지출이 적은 항목을 아래에 (연간 합계 기준)
   const tot = rows.map(r=>r.err ? 0 : r.cost);
   const hex = (c,a) => 'rgba('+[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).join(',')+','+a+')';
-  salesCharts.push(new Chart(cv, { type:'line',
-    data:{ labels: rows.map((r,i)=>[(+r.m.slice(5,7))+'월', r.err ? '-' : Math.round(tot[i]/10000).toLocaleString('ko-KR')+'만']),
+  const unitTop = { id:'unitTop', afterDraw:c=>{ const g = c.ctx, y = c.scales.y; g.save(); g.font = '11px sans-serif'; g.fillStyle = '#8792a8';
+    g.textAlign = 'right'; g.fillText('(천)', y.right - 6, c.chartArea.top - 16); g.restore() } };            // 세로축 위에 단위
+  salesCharts.push(new Chart(cv, { type:'line', plugins:[unitTop],
+    data:{ labels: rows.map((r,i)=>[(+r.m.slice(5,7))+'월', r.err ? '-' : '₩ '+chun(tot[i])]),
       datasets: used.map((it,i)=>{ const c = COL[items.indexOf(it)%COL.length];
         return { label:it[0], data:rows.map(r=>val(r,it[1])/1000), fill: i===0 ? 'origin' : '-1',
           backgroundColor:hex(c,.55), borderColor:c, borderWidth:1.5, pointRadius:2.5, pointBackgroundColor:c, tension:0 } }) },
     options:{ responsive:true, maintainAspectRatio:false, animation:false, interaction:{ mode:'index', intersect:false },
       plugins:{ legend:{ display:true, position:'bottom', labels:{ boxWidth:10, boxHeight:10, font:{size:11.5}, padding:10 } },
         tooltip:{ itemSort:(a,b)=>b.datasetIndex-a.datasetIndex,          // 풍선글 순서 = 그래프에 쌓인 순서 (위 → 아래)
-          callbacks:{ title:it=>(+rows[it[0].dataIndex].m.slice(5,7))+'월 지출', label:c=>c.dataset.label+' '+won(c.parsed.y*1000)+'원',
-          footer:it=>'지출 계 '+won(tot[it[0].dataIndex])+'원' } } },
+          callbacks:{ title:it=>(+rows[it[0].dataIndex].m.slice(5,7))+'월 지출', label:c=>{ const r = rows[c.dataIndex], v = Math.round(c.parsed.y*1000); return c.dataset.label+' ₩ '+chun(v)+(r.sales?' ('+Math.round(v/r.sales*100)+'%)':'') },
+          footer:it=>{ const r = rows[it[0].dataIndex], v = tot[it[0].dataIndex]; return '지출 계 ₩ '+chun(v)+(r.sales?' ('+Math.round(v/r.sales*100)+'%)':'') } } } },
+      layout:{ padding:{ top:24 } },
       scales:{ x:{ grid:{display:false}, ticks:{ font:{size:12} } },
         y:{ stacked:true, beginAtZero:true, grid:{color:'#e6e4de'}, ticks:{ font:{size:11}, callback:v=>(+v).toLocaleString('ko-KR') } } } } }));
 }
@@ -1607,9 +1610,9 @@ function vTotal(){
     <p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
     ${bad.length?`<p class="out" style="margin:8px 0 0">${bad.map(r=>+r.m.slice(5,7)+'월').join('·')} 지출을 불러오지 못했습니다 (${esc(bad[0].err)}). 누계에서는 빠져 있습니다. <button class="btn g sm" id="tRetry">다시 불러오기</button></p>`:''}
     <p class="hint" style="margin:8px 0 0">금액은 천 원 단위(천 원 아래 버림)이고, ( ) 안은 그 달 매출(누계 칸은 그 해 매출)에 대한 비율을 반올림한 값입니다. 지출은 지출분석에 저장한 금액이고, 남은 금액은 위 매출 표의 합계에서 지출 계를 뺀 값입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
-  <div class="card"><h2>${totYear}년 월별 지출 <span class="hint" style="display:inline">천원 · 항목별로 쌓은 영역</span></h2>
+  <div class="card"><h2>${totYear}년 월별 지출 <span class="hint" style="display:inline">금액 천원 · 항목별로 쌓은 영역</span></h2>
     <div style="position:relative;height:300px;margin-top:6px"><canvas id="tC1"></canvas></div>
-    <p class="hint" style="margin:8px 0 0">월 아래 숫자는 그 달 지출 계(만원)입니다. 그 해 지출이 적은 항목부터 아래에 쌓았습니다. 위 지출 표와 같은 자료입니다.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">월 아래 숫자는 그 달 지출 계(천원)입니다. 그 해 지출이 적은 항목부터 아래에 쌓았습니다. 위 지출 표와 같은 자료입니다.</p></div>`;
 }
 async function totLoad(){
   totBusy = true; const y = totYear;
