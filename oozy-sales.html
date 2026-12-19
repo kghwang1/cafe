@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.20">
+<meta name="app-version" content="2026-12-19.21">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -398,7 +398,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.20';
+const APP_VERSION = '2026-12-19.21';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -816,6 +816,13 @@ function drawSales(){
       요일(달력 머리)을 고르면 그 요일 평균 시간대 매출과 그 요일에 일한 직원(몇 번 일했는지 진하기로)
    2. 직원별 매출: 시간마다 그 시간 매출을 일한 직원끼리 나눠(두 명이 한 시간 내내 일하면 반씩, 일부만 일하면 일한 분만큼) 요일별로 더함 */
 const HR_Y_MAX = HOUR_Y_MAX;                              // 인적분석 1번 요일 평균 그래프 세로축 고정 (천원)
+/* 2번 직원별 매출 그래프 색 — 이름별로 따로 정함 (없으면 근무관리 직원 색) */
+const HR_STAFF_STYLE = {
+  '이서연': { bg:'#1baf7a', bd:'#1baf7a' },                 // 녹색
+  '이니나': { bg:'rgba(0,0,0,0)', bd:'#000000' },           // 바탕 투명 · 테두리 검정
+  '신혜라': { bg:'rgba(0,0,0,0)', bd:'#c62828' }            // 바탕 투명 · 테두리 붉은색
+};
+const hrSt = o => HR_STAFF_STYLE[String(o.name||'').trim()] || { bg:o.color, bd:o.color };
 let hrMon = '', hrSel = null, HR = null, hrBusy = false, hrCharts = [];
 const hrDays = () => sDays().filter(d=>d.slice(0,7)===hrMon);
 function hrMonths(){ const ms = sMonths(); if(ms.indexOf(hrMon)<0) hrMon = ms[ms.length-1]||''; return ms }
@@ -870,7 +877,7 @@ function vStaff(){
   <div class="card"><h2>1. ${ml} 시간대 매출 <span class="hint" style="display:inline">천원 · 세로축 200 고정</span></h2>
     <div id="hrCal" class="scal sm" style="margin-top:8px"></div>
     <p class="hint no-print" style="margin:0 0 8px">날짜를 누르면 그 날, 맨 위 요일을 누르면 그 요일 평균을 봅니다. 옆 숫자는 그 날 순매출·요일 하루 평균(만원)입니다.</p>
-    <div style="position:relative;height:240px;margin-top:8px"><canvas id="hrC1"></canvas><div id="hrT" class="slv"></div></div>
+    <div style="position:relative;height:192px;margin-top:8px"><canvas id="hrC1"></canvas><div id="hrT" class="slv"></div></div>
     <div id="hrTl" class="hrtl"></div>${msg}</div>
   <div class="card"><h2>2. ${ml} 직원별 매출 <span class="hint" style="display:inline">천원 · 요일별 합계</span></h2>
     <div style="position:relative;height:280px;margin-top:6px"><canvas id="hrC2"></canvas></div>
@@ -927,8 +934,8 @@ function hrDraw(){
   const area = c1.chartArea, n = SALES_HOURS.length, cw = (area.right-area.left)/n;
   hrT.style.left = (area.left+6)+'px'; hrT.style.top = (area.top+4)+'px';   // 매출 표시 — 그래프 안 왼쪽 위
   tl.innerHTML = !ok ? '' : !rows.length ? `<p class="hint" style="margin:6px 0 0;padding-left:${area.left}px">이 ${hrSel.wd!=null?'요일':'날'}의 근무 기록이 없습니다.</p>`
-    : `<div class="hrh" style="padding-left:${area.left}px">일한 직원</div>` + rows.map(r=>`<div class="hrr">
-      <span class="hrn" style="width:${area.left-4}px" title="${esc(r.name)}">${esc(r.name)}<small>${r.sub}</small></span>
+    : rows.map(r=>`<div class="hrr">
+      <span class="hrn" style="width:${area.left-4}px;top:5px" title="${esc(r.name)}">${esc(r.name)}</span>
       ${r.frac.map((f,i)=> f>0 ? `<span class="hrc" title="${esc(r.name)} ${SALES_HOURS[i]}시 ${hrSel.wd!=null?Math.round(f*100)+'%':Math.round(f*60)+'분'}"
         style="left:${area.left+i*cw+1}px;width:${Math.max(2,cw-2)}px;background:${r.color};opacity:${(0.25+0.75*Math.min(1,f)).toFixed(2)}"></span>` : '').join('')}</div>`).join('');
   /* 2번 — 직원별 매출 (요일별 합계) */
@@ -936,13 +943,13 @@ function hrDraw(){
   if(!ok){ tb.innerHTML = ''; return }
   const sh = hrShare(days);
   hrCharts.push(new Chart(document.getElementById('hrC2'), { type:'bar',
-    data:{ labels:WD_LAB, datasets: sh.list.map(o=>({ label:o.name, data:o.wd.map(v=>v/1000), backgroundColor:o.color, borderRadius:3, maxBarThickness:18 })) },
+    data:{ labels:WD_LAB, datasets: sh.list.map(o=>{ const st = hrSt(o); return { label:o.name, data:o.wd.map(v=>v/1000), backgroundColor:st.bg, borderColor:st.bd, borderWidth:st.bg===st.bd?0:2, borderRadius:3, maxBarThickness:18 } }) },
     options:{ responsive:true, maintainAspectRatio:false, animation:false,
       plugins:{ legend:{display:false}, tooltip:{ callbacks:{ title:it=>it[0].label+'요일', label:c=>c.dataset.label+' '+kWon(c.parsed.y) } } },
       scales:{ x:{grid:{display:false},ticks:{font:{size:12}}}, y:{beginAtZero:true,grid:{color:'#e6e4de'},ticks:{font:{size:11}}} } } }));
   const all = sh.list.reduce((a,o)=>a+o.tot,0) + sh.none;
   tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">나눈 매출</th><th class="n">시간당</th></tr></thead><tbody>
-    ${sh.list.map(o=>`<tr><td class="nw"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${o.color};margin-right:6px"></span>${esc(o.name)}</td>
+    ${sh.list.map(o=>`<tr><td class="nw"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;background:${hrSt(o).bg};border:2px solid ${hrSt(o).bd};margin-right:6px"></span>${esc(o.name)}</td>
       <td class="n">${(Math.round(o.min/6)/10)}h</td><td class="n"><b>${won(o.tot)}</b><span class="hint" style="margin:0"> ${all?Math.round(o.tot/all*100):0}%</span></td><td class="n">${o.min?won(o.tot/(o.min/60)):'-'}</td></tr>`).join('')}
     ${sh.none?`<tr><td class="nw hint" style="margin:0">기록 없음</td><td></td><td class="n">${won(sh.none)}<span class="hint" style="margin:0"> ${Math.round(sh.none/all*100)}%</span></td><td></td></tr>`:''}
     <tr class="sub"><td>합계</td><td></td><td class="n">${won(all)}</td><td></td></tr></tbody></table>`;
