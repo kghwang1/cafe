@@ -318,6 +318,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-19 : 주간근무표 [📂 불러오기] 계획을 골라 근무표에 덮어씀 · [적용] 지금 근무표를 실제로 저장하고 예정 스케줄 만듦
 // 2026-12-19 : 계획수립 화면에 [📥 적용] (저장된 계획을 골라 실제 주간근무표로 불러와 예정까지 만듦), 주간근무표 버튼 이름 '📥 계획 불러와 적용'
 // 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
 // 2026-12-18 : 관리자 비밀번호 바꾸기 — /admin/pin (settings 'admin_pin' 해시. Cloudflare ADMIN_PIN 을 바꾸면 그 값으로 되돌아감)
@@ -2781,8 +2782,8 @@ async function tabTpl() {
         <b style="font-size:16px">주간 근무표</b>
         ${ADMPRAC ? `<span class="muted" id="tStat">${TPL_DIRTY || PLAN_CHG ? (planCopies()[PLAN] ? '앱에 저장됨 · 서버에 올리는 중' : '<b style="color:var(--bad)">저장 안 됨</b>') : '저장됨'}</span>` : '<span class="muted">지금 쓰는 근무표</span>'}
         <span style="flex:1"></span>
-        <span class="tplmenu">${ADMPRAC ? '' : '<button class="sm" id="tPlan">🗓 계획</button><button class="sm" id="tPSave">💾 계획 저장</button><button class="sm pri" id="tApply">📥 계획 불러와 적용</button>'}</span></div>
-      ${ADMPRAC ? '' : '<div class="muted" style="font-size:12.5px;margin:6px 0 0">근무표를 바꾸려면 <b>[계획]</b>에서 실제에 영향 없이 짜 보고, <b>[📥 계획 불러와 적용]</b>에서 저장된 계획을 골라 주간근무표로 불러오세요. 이 화면은 보기만 합니다.</div>'}
+        <span class="tplmenu">${ADMPRAC ? '' : '<button class="sm" id="tPlan">🗓 계획</button><button class="sm" id="tPSave">📂 불러오기</button><button class="sm pri" id="tApply">적용</button>'}</span></div>
+      ${ADMPRAC ? '' : '<div class="muted" style="font-size:12.5px;margin:6px 0 0">근무표를 바꾸려면 <b>[계획]</b>에서 실제에 영향 없이 짜 보고, <b>[📂 불러오기]</b>로 계획을 골라 이 근무표에 덮어쓴 뒤 <b>[적용]</b>을 누르면 실제 주간근무표로 저장되고 예정 스케줄이 만들어집니다. 이 화면은 보기만 합니다.</div>'}
       <div class="muted hs" style="font-size:12px;margin:6px 0 0${ADMPRAC ? '' : ';display:none'}">30분 위치:<button data-s="F">앞 30분</button><button data-s="B">뒤 30분</button><br>
         <span id="hsHint"></span></div>
       <div class="pal" id="pal"${ADMPRAC ? '' : ' style="display:none"'}>
@@ -2802,8 +2803,10 @@ async function tabTpl() {
   $('#pal').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; BRUSH = b.dataset.b === BRUSH ? null : b.dataset.b; markBrush(); };
   if (ADMPRAC) bindPaint();                          // 실제 화면은 보기만
   if ($('#tPlan')) $('#tPlan').onclick = goPlan;
-  if ($('#tPSave')) $('#tPSave').onclick = planSaveBtn;
-  if ($('#tApply')) $('#tApply').onclick = applyPlan;
+  if ($('#tPSave')) $('#tPSave').onclick = loadTplFromPlan;          // 불러오기: 계획을 골라 지금 근무표에 덮어씀 (적용 전에는 실제 반영 안 됨)
+  if ($('#tApply')) $('#tApply').onclick = async () => {              // 적용: 지금 근무표를 실제 주간근무표로 저장 + 고른 주의 예정 스케줄 만들기
+    if (!TPL || !Object.keys(TPL).length) return toast('근무표가 비어 있습니다. [📂 불러오기]로 계획을 먼저 불러오세요', 3500);
+    await applyTpl(); };
   if ($('#tClear')) $('#tClear').onclick = async () => {
     if (!await modal('<h3>근무표 지우기</h3>Owner 표시는 두고 직원 근무만 지웁니다.', '지우기')) return;
     for (const k in TPL) { const v = TPL[k].filter(x => x === 'O'); if (v.length) TPL[k] = v; else delete TPL[k]; }
@@ -3005,15 +3008,15 @@ async function applyPlan() {
 }
 async function loadTplFromPlan() {
   let list; try { list = await plansList(); } catch (e) { return toast(e.message, 3500); }
-  if (!list.length) return toast('저장된 연습 근무표가 없습니다. 연습에서 [저장]한 계획이 여기에 나옵니다', 3500);
+  if (!list.length) return toast('저장된 계획이 없습니다. [🗓 계획]에서 근무표를 짜 보세요', 3500);
   let CHOICE = null;
-  const mp = modal(`<h3>연습 근무표 불러오기</h3>불러올 연습 계획을 고르세요. 그 계획의 <b>주간근무표</b>만 가져오며, [저장]을 눌러야 실제에 반영됩니다.
+  const mp = modal(`<h3>계획 불러오기</h3>불러올 계획을 고르세요. 그 계획의 <b>주간근무표</b>로 지금 근무표를 덮어씁니다. <b>[적용]</b>을 눌러야 실제에 반영됩니다.
     <div class="list" style="margin-top:8px">${list.map(x => `<div><span><b>${esc(x.name)}</b><br><span class="muted" style="font-size:12px">저장 ${mdw(x.at)} ${hhmm(x.at)}</span></span>
       <span style="flex:0 0 auto"><button class="sm pri" data-tp="${esc(x.name)}">불러오기</button></span></div>`).join('')}</div>`, '닫기', () => CHOICE, null);
   const box = [...document.querySelectorAll('.mbg')].pop();
   box.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { CHOICE = b.dataset.tp; box.querySelector('[data-ok]').click(); });
   const name = await mp; if (!name) return;
-  if (Object.keys(TPL || {}).length && !confirm(`지금 편집 중인 근무표를 「${name}」 의 근무표로 바꿀까요?\n(저장하기 전에는 실제 근무표가 바뀌지 않습니다)`)) return;
+  if (Object.keys(TPL || {}).length && !confirm(`지금 편집 중인 근무표를 「${name}」 의 근무표로 바꿀까요?\n([적용]을 누르기 전에는 실제 근무표가 바뀌지 않습니다)`)) return;
   let d; try { toast('불러오는 중...'); d = await realApi('/admin/plan?name=' + encodeURIComponent(name)); } catch (e) { return toast(e.message, 3500); }
   let grid = {}; try { const r = (d.settings || []).find(x => x.k === 'template'); grid = r ? (JSON.parse(r.v).grid || {}) : {}; } catch (e) { }
   // 연습에서만 만든 직원(실제에 없는 번호)은 뺌
