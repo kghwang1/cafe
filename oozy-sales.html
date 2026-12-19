@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.13">
+<meta name="app-version" content="2026-12-19.14">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -367,6 +367,9 @@ ol.steps small{color:var(--mute);display:block}
 .scal.sm .cg{gap:2px}
 .scal.sm .cd{min-height:0;padding:3px 0;border-radius:6px}
 .scal.sm .cd b{font-size:12.5px;line-height:1.25}
+.scal.sm .cd,.scal.sm .ch.hw{display:flex;flex-direction:row;align-items:baseline;justify-content:center;gap:3px}
+.scal.sm .cd small,.scal.sm .ch.hw small{display:inline;font-size:10px;line-height:1.25}
+.scal.sm .ch.hw b{display:inline;font-size:12.5px;line-height:1.25}
 .scal.sm .ch.hw{padding:2px 0;border-radius:6px}
 .slv{position:absolute;left:52px;top:4px;font-size:12.5px;line-height:1.35;color:var(--ink);background:rgba(255,255,255,.85);border-radius:5px;padding:1px 6px;pointer-events:none;white-space:nowrap}
 .slv b{font-weight:700}.slv small{font-size:11px;color:var(--mute)}
@@ -395,7 +398,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.13';
+const APP_VERSION = '2026-12-19.14';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -501,6 +504,7 @@ const sPart = (d,h) => (SALES_PART[d]||[]).indexOf(h)>=0;
 const sDow = d => WKN[new Date(d+'T00:00:00').getDay()];
 const sLab = d => d.slice(5,7)+'/'+d.slice(8,10)+'('+sDow(d)+')'+(SALES_PART[d]?'*':'');
 const sK = n => (n/1000).toFixed(1);
+const man = n => n==null ? '-' : Math.round(n/10000)+'';   // 달력 옆 숫자 — 만원 단위
 const kWon = k => k==null ? '-' : (+k).toFixed(1)+'천원';   // 그래프 값(천원) 그대로 표시 (예: 15.5천원 = 15,500원)
 const Y1_MAX = 120;                                   // 1번 그래프 세로축 고정 (천원)
 const Y2_MAX = 180;                                   // 2번 그래프 세로축 고정 (천원)
@@ -615,7 +619,7 @@ function vSales(){
   </div>
   <div class="card"><h2>1. ${sMonLabel(mon)} 시간대별 매출 <span class="hint" style="display:inline">천원 · 요일 평균 세로축 120 · 날짜 세로축 180 고정</span></h2>
     <div class="tools no-print" style="margin:6px 0 4px;gap:6px"><button class="btn g sm" data-free id="slAllAvg">전체 평균</button>
-      <span class="hint" style="margin:0">요일을 누르면 그 요일 평균, 날짜를 누르면 그 날 시간대 매출</span></div>
+      <span class="hint" style="margin:0">요일 → 그 요일 평균, 날짜 → 그 날 · 옆 숫자는 만원</span></div>
     <div id="slLg" class="scal sm"></div>
     <div style="position:relative;height:260px;margin-top:8px"><canvas id="slC1"></canvas><div id="slWdT" class="slv"></div></div></div>
   <div class="card"><h2>2. ${sMonLabel(mon)} 요일별 순매출 <span class="hint" style="display:inline">천원</span></h2>
@@ -691,7 +695,7 @@ function salesCal(days){                          // 1번 달력 — 머리(요�
   const wa = sWdStat(days);
   const ms = []; days.forEach(d=>{ const m=d.slice(0,7); if(ms.indexOf(m)<0) ms.push(m) });
   const hdr = WD_LAB.map((w,j)=>{ const on = !salesDay && salesWd===j;
-    return `<button class="ch hw${j===5?' sa':j===6?' su':''}${on?' on':''}" data-free data-hw="${j}"${wa[j].n?'':' disabled'}><b>${w}</b></button>` }).join('');
+    return `<button class="ch hw${j===5?' sa':j===6?' su':''}${on?' on':''}" data-free data-hw="${j}"${wa[j].n?'':' disabled'}><b>${w}</b><small>${man(wa[j].avg)}</small></button>` }).join('');
   lg.innerHTML = ms.map(m=>{
     const [y,mm] = m.split('-').map(Number), last = new Date(y,mm,0).getDate(), lead = wdIdx(m+'-01'), cells = [];
     for(let i=0;i<lead;i++) cells.push('<span class="cd em"></span>');
@@ -699,7 +703,7 @@ function salesCal(days){                          // 1번 달력 — 머리(요�
       if(!has[d]){ cells.push(`<span class="cd no"><b>${dd}</b></span>`); continue }
       const on = salesDay===d, inWd = !salesDay && salesWd===wdIdx(d);
       cells.push(`<button class="cd${on?' on':''}" data-free data-sday="${d}" title="${sLab(d)} ${won(sTotal(d))}원"
-        style="${on?'background:#eb6834;border-color:#eb6834':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}${SALES_PART[d]?'*':''}</b></button>`) }
+        style="${on?'background:#eb6834;border-color:#eb6834':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}${SALES_PART[d]?'*':''}</b><small>${man(sTotal(d))}</small></button>`) }
     return (ms.length>1 ? `<div class="cm">${y}년 ${mm}월</div>` : '') + `<div class="cg">${hdr}${cells.join('')}</div>` }).join('');
   lg.querySelectorAll('[data-sday]').forEach(b=>b.onclick=()=>{ salesDay = b.dataset.sday; drawSales() });
   lg.querySelectorAll('[data-hw]').forEach(b=>b.onclick=()=>{ if(b.disabled) return; salesDay = ''; salesWd = +b.dataset.hw; drawSales() });
@@ -865,8 +869,8 @@ function vStaff(){
     <span class="hint" style="margin:0">${days.length}일 · 근무관리 기록과 매출을 시간 단위로 맞춰 봅니다</span>
   </div>
   <div class="card"><h2>1. ${ml} 일자별 매출 <span class="hint" style="display:inline">천원 · 요일 평균은 세로축 150 고정</span></h2>
-    <div id="hrCal" class="scal" style="margin-top:8px"></div>
-    <p class="hint no-print" style="margin:0 0 8px">날짜를 누르면 그 날, 맨 위 요일을 누르면 그 요일 평균을 봅니다. 칸 아래 숫자는 그 날 순매출(천원)입니다.</p>
+    <div id="hrCal" class="scal sm" style="margin-top:8px"></div>
+    <p class="hint no-print" style="margin:0 0 8px">날짜를 누르면 그 날, 맨 위 요일을 누르면 그 요일 평균을 봅니다. 옆 숫자는 그 날 순매출·요일 하루 평균(만원)입니다.</p>
     <h3 id="hrT" style="font-size:14.5px;margin:10px 0 6px"></h3>
     <div style="position:relative;height:220px"><canvas id="hrC1"></canvas></div>
     <div id="hrTl" class="hrtl"></div>${msg}</div>
@@ -881,11 +885,11 @@ function hrCal(days){
   const [y,mm] = hrMon.split('-').map(Number), last = new Date(y,mm,0).getDate(), lead = wdIdx(hrMon+'-01'), cells = [];
   for(let i=0;i<lead;i++) cells.push('<span class="cd em"></span>');
   for(let dd=1; dd<=last; dd++){ const d = hrMon+'-'+String(dd).padStart(2,'0');
-    if(!has[d]){ cells.push(`<span class="cd no"><b>${dd}</b><small>&nbsp;</small></span>`); continue }
+    if(!has[d]){ cells.push(`<span class="cd no"><b>${dd}</b></span>`); continue }
     const on = hrSel.d===d, inWd = hrSel.wd!=null && wdIdx(d)===hrSel.wd;
-    cells.push(`<button class="cd${on?' on':''}" data-hd="${d}" style="${on?'background:var(--accent);border-color:var(--accent)':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}</b><small>${Math.round(sTotal(d)/1000)}${SALES_PART[d]?'*':''}</small></button>`) }
-  const wdN = WD_LAB.map((_,j)=>days.filter(d=>wdIdx(d)===j).length);
-  box.innerHTML = `<div class="cg">${WD_LAB.map((w,j)=>`<button class="ch hw${j===5?' sa':j===6?' su':''}${hrSel.wd===j?' on':''}" data-hw="${j}"${wdN[j]?'':' disabled'}>${w}</button>`).join('')}${cells.join('')}</div>`;
+    cells.push(`<button class="cd${on?' on':''}" data-hd="${d}" style="${on?'background:var(--accent);border-color:var(--accent)':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}${SALES_PART[d]?'*':''}</b><small>${man(sTotal(d))}</small></button>`) }
+  const wdN = WD_LAB.map((_,j)=>days.filter(d=>wdIdx(d)===j).length), wa = sWdStat(days);
+  box.innerHTML = `<div class="cg">${WD_LAB.map((w,j)=>`<button class="ch hw${j===5?' sa':j===6?' su':''}${hrSel.wd===j?' on':''}" data-hw="${j}"${wdN[j]?'':' disabled'}><b>${w}</b><small>${man(wa[j].avg)}</small></button>`).join('')}${cells.join('')}</div>`;
   box.querySelectorAll('[data-hd]').forEach(b=>b.onclick=()=>{ hrSel = { d:b.dataset.hd }; hrDraw() });
   box.querySelectorAll('[data-hw]').forEach(b=>b.onclick=()=>{ if(b.disabled) return; hrSel = { wd:+b.dataset.hw }; hrDraw() });
 }
