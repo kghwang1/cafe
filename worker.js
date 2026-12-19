@@ -826,10 +826,11 @@ async function route(req, env) {
       const r = await env.DB.prepare('SELECT v FROM settings WHERE k=?').bind(key).first();
       let data = {}; try { data = r ? JSON.parse(r.v) : {}; } catch (e) { }
       const pay = await payFixed(env, month);                         // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함). 확정한 달은 확정 금액 그대로
-      // 사업주 몫 보험료 (2026년 어림값): 국민연금·건강보험(장기요양 포함)은 근로자 몫과 같은 금액, 고용보험은 월 지급액의 1.15%(실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만),
-      // 산재보험은 업종 요율 ER_ACCIDENT (사업주만 냄, 모르면 0). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원 (가입 대상 아님으로 봄)
-      const ER_EMPLOY = 0.0115, ER_ACCIDENT = 0, t10 = n => Math.floor(n / 10) * 10;
-      const erOf = s => { const d = s.ded || {}, g = slipTotal(s); return (d.pension || 0) + (d.health || 0) + (d.employ ? t10(g * ER_EMPLOY) : 0) + (g > 0 ? t10(g * ER_ACCIDENT) : 0); };
+      // 사업주 몫 보험료 (2026년 어림값) — 급여 탭의 근로자 몫(자동 계산 값, 고쳐 저장했으면 그 값)을 기준으로 계산:
+      //   국민연금·건강보험(장기요양 포함) = 근로자 몫과 같은 금액, 고용보험 = 근로자 몫 × 1.15 ÷ 0.9 (실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만)
+      //   산재보험은 업종 요율 ER_ACCIDENT × 월 지급액 (사업주만 냄, 모르면 0). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원
+      const ER_EMPLOY = 0.0115 / 0.009, ER_ACCIDENT = 0, t10 = n => Math.floor(n / 10) * 10;
+      const erOf = s => { const d = s.ded || {}, g = slipTotal(s); return (d.pension || 0) + (d.health || 0) + t10((d.employ || 0) * ER_EMPLOY) + (g > 0 ? t10(g * ER_ACCIDENT) : 0); };
       const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
       const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0);
