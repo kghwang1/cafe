@@ -17,6 +17,7 @@
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-20 : 지출분석 보험료 = 사업주가 공단에 내는 총액 (근로자 몫 + 사업주 몫) — /cost pay.ins · pay.er
 // 2026-12-20 : 지출분석 보험료 — /cost pay.ded(그 달 보험료 공제 합계), data.ins(직접 입력, null이면 자동)
 // 2026-12-20 : 지출분석 급여(/cost pay) = 실지급액 (지급 계 − 보험료 공제)
 // 2026-12-20 : 공제(보험료) 기본 자동 계산 — 12월분부터 직원별로 저장한 공제가 없으면 월 지급액으로 어림값을 계산해 씀(dedAuto). 저장하면 그 값, 모두 비워 저장하면 다시 자동
@@ -825,9 +826,14 @@ async function route(req, env) {
       const r = await env.DB.prepare('SELECT v FROM settings WHERE k=?').bind(key).first();
       let data = {}; try { data = r ? JSON.parse(r.v) : {}; } catch (e) { }
       const pay = await payFixed(env, month);                         // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함). 확정한 달은 확정 금액 그대로
-      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0 })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
+      // 사업주 몫 보험료 (2026년 어림값): 국민연금·건강보험(장기요양 포함)은 근로자 몫과 같은 금액, 고용보험은 월 지급액의 1.15%(실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만),
+      // 산재보험은 업종 요율 ER_ACCIDENT (사업주만 냄, 모르면 0). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원 (가입 대상 아님으로 봄)
+      const ER_EMPLOY = 0.0115, ER_ACCIDENT = 0, t10 = n => Math.floor(n / 10) * 10;
+      const erOf = s => { const d = s.ded || {}, g = slipTotal(s); return (d.pension || 0) + (d.health || 0) + (d.employ ? t10(g * ER_EMPLOY) : 0) + (g > 0 ? t10(g * ER_ACCIDENT) : 0); };
+      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
-      return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), ded: st.reduce((a, s) => a + s.ded, 0), staff: st, confirmed: cf > 0 } });   // ded = 보험료 공제 합계 (지출분석 보험료 자동값)
+      const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0);
+      return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), ded: dedT, er: erT, ins: dedT + erT, staff: st, confirmed: cf > 0 } });   // ded 근로자 몫 합계 · er 사업주 몫 · ins = 공단에 내는 보험료 총액 (지출분석 보험료 자동값)
     }
     if (p === '/cost' && m === 'POST') {
       const d = b.data || {}, hq = {};
