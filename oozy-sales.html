@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.52">
+<meta name="app-version" content="2026-12-19.53">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -411,7 +411,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.52';
+const APP_VERSION = '2026-12-19.53';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -539,6 +539,17 @@ function curWeek(days){                    // 오늘이 든 주, 없으면 자�
 function weekSpan(k){ return k.slice(5,7)+'/'+k.slice(8,10)+' ~ '+dayOfWeek(k,6).slice(5,7)+'/'+dayOfWeek(k,6).slice(8,10) }
 function sWeeks(days){ const w=[]; days.forEach(d=>{ const k=monOf(d); if(w.indexOf(k)<0) w.push(k) }); return w.sort() }
 const wLab = (k,i) => (i+1)+'주 ('+k.slice(5,7)+'/'+k.slice(8,10)+'~)';
+/* 날짜를 골랐을 때 비교선 — 그 달 같은 요일의 시간대별 평균 (그 달 첫 주 = 그 요일이 처음 나온 날이면 전달 같은 요일 평균). 천원 단위 */
+function hourRef(d){
+  const m = d.slice(0,7), w = wdIdx(d), first = +d.slice(8,10) <= 7;
+  const pm = (()=>{ const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') })();
+  const use = first ? pm : m, ds = sDays().filter(x=>x.slice(0,7)===use && wdIdx(x)===w);
+  if(!ds.length) return null;
+  return { vals: sHourAvg(ds).map(v=>v==null?null:v/1000), name: sMonLabel(use)+' '+WD_LAB[w]+' 평균'+(first?' (첫 주 · 전달)':''), n: ds.length };
+}
+const refDs = (ref, YM) => ({ type:'line', data: ref.vals.map(v=>v==null?null:Math.min(v,YM)), isRef:1, label:ref.name,
+  borderColor:'#9aa0a8', borderWidth:2, borderDash:[6,4], pointRadius:0, pointHoverRadius:3, pointHitRadius:8, tension:0.3, spanGaps:true, order:0 });
+const refTxt = ref => ref ? `<br><small style="color:#7d838c">┄ ${esc(ref.name)} (${ref.n}일)</small>` : '';
 function sWdStat(days){                                              // 요일별 평균·건수
   const o = WD_LAB.map(()=>({s:0,n:0}));
   days.forEach(d=>{ const x=o[wdIdx(d)]; x.s+=sTotal(d); x.n++ });
@@ -767,11 +778,13 @@ function drawSales(){
     if(wdT) wdT.innerHTML = hourLbl(salesWd<0 ? '전체' : WD_LAB[salesWd], '평균', days1.length?t/days1.length:0);
     real = sHourAvg(days1).map(v=>v==null?null:v/1000);
   }
+  const sRef = salesDay ? hourRef(salesDay) : null;                  // 날짜를 고르면 같은 요일 평균을 회색 점선으로
+  if(wdT && sRef) wdT.innerHTML += refTxt(sRef);
   mk('slC1',{type:'bar',data:{labels:SALES_HOURS.map(String),datasets:[{data:real.map(v=>v==null?null:Math.min(v,YM)),   // 세로축을 넘으면 맨 위까지, 금액은 실제 값
-      backgroundColor:color, borderRadius:3, maxBarThickness:26}]},
+      backgroundColor:color, borderRadius:3, maxBarThickness:26, order:1}].concat(sRef?[refDs(sRef,YM)]:[])},
     options:{responsive:true,maintainAspectRatio:false,animation:false,
       plugins:{legend:{display:false},tooltip:{displayColors:false,callbacks:{title:it=>it[0].label+'시~'+(+it[0].label+1)+'시',
-        label:c=>kWon(real[c.dataIndex])+(real[c.dataIndex]>YM?' (축 위로 넘침)':'')}}},
+        label:c=>c.dataset.isRef ? c.dataset.label+' '+kWon(sRef.vals[c.dataIndex]) : kWon(real[c.dataIndex])+(real[c.dataIndex]>YM?' (축 위로 넘침)':'')}}},
       scales:{x:{grid:{display:false},ticks:{font:{size:11},autoSkip:false,maxRotation:0}},
         y:{min:0,max:YM,grid:{color:'#e6e4de'},ticks:{stepSize:40,font:{size:11}}}}}});
   if(wdT){ const ca = salesCharts[salesCharts.length-1].chartArea; wdT.style.left = (ca.left+6)+'px'; wdT.style.top = (ca.top+4)+'px' }   // 매출 표시 — 그래프 안 왼쪽 위
@@ -980,13 +993,14 @@ function hrDraw(){
     title = hourLbl((+d.slice(8,10))+'일', '매출', sTotal(d));
     rows = hrWork(d).map(x=>Object.assign(x, { frac:x.min.map(v=>v/60), sub:(Math.round(x.min.reduce((a,b)=>a+b,0)/6)/10)+'h' }));
   }
-  const hrT = document.getElementById('hrT'); hrT.innerHTML = title;
+  const hRef = hrSel.wd==null && hrSel.d ? hourRef(hrSel.d) : null;      // 날짜를 고르면 같은 요일 평균을 회색 점선으로
+  const hrT = document.getElementById('hrT'); hrT.innerHTML = title + refTxt(hRef);
   const wdMode = true, real = vals.slice();             // 요일 평균은 세로축 HR_Y_MAX 고정 — 넘는 막대는 맨 위까지, 금액은 실제 값
   const shownV = wdMode ? vals.map(v=>v==null?null:Math.min(v, HR_Y_MAX)) : vals;
   const c1 = new Chart(document.getElementById('hrC1'), { type:'bar',
-    data:{ labels:SALES_HOURS.map(String), datasets:[{ data:shownV, backgroundColor:'rgba(42,120,214,.75)', borderRadius:3, maxBarThickness:26 }] },
+    data:{ labels:SALES_HOURS.map(String), datasets:[{ data:shownV, backgroundColor:'rgba(42,120,214,.75)', borderRadius:3, maxBarThickness:26, order:1 }].concat(hRef?[refDs(hRef,HR_Y_MAX)]:[]) },
     options:{ responsive:true, maintainAspectRatio:false, animation:false,
-      plugins:{ legend:{display:false}, tooltip:{ displayColors:false, callbacks:{ title:it=>it[0].label+'시~'+(+it[0].label+1)+'시', label:c=>kWon(real[c.dataIndex])+(wdMode && real[c.dataIndex]>HR_Y_MAX?' (축 위로 넘침)':'') } } },
+      plugins:{ legend:{display:false}, tooltip:{ displayColors:false, callbacks:{ title:it=>it[0].label+'시~'+(+it[0].label+1)+'시', label:c=>c.dataset.isRef ? c.dataset.label+' '+kWon(hRef.vals[c.dataIndex]) : kWon(real[c.dataIndex])+(wdMode && real[c.dataIndex]>HR_Y_MAX?' (축 위로 넘침)':'') } } },
       scales:{ x:{ grid:{display:false}, ticks:{font:{size:11}, autoSkip:false, maxRotation:0} },
         y:Object.assign({ beginAtZero:true, grid:{color:'#e6e4de'}, ticks:Object.assign({font:{size:11}}, wdMode?{stepSize:40}:{}), afterFit:s=>{ s.width = Math.max(s.width, 52) } },
           wdMode ? { min:0, max:HR_Y_MAX } : {}) } } });
