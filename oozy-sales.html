@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.55">
+<meta name="app-version" content="2026-12-19.56">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -395,10 +395,12 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 .hrn{position:absolute;left:0;top:1px;font-size:10.5px;font-weight:600;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .hrn small{display:block;font-size:9.5px;font-weight:400;color:var(--mute)}
 .hrc{position:absolute;top:4px;height:7px;border-radius:2px}
-.wklg{display:grid;grid-template-columns:repeat(5,auto);justify-content:start;gap:5px 10px;align-items:center;margin:12px 0 0;font-size:13.5px}
+.wklg{display:grid;grid-template-columns:auto auto auto auto 1fr auto;justify-content:start;gap:5px 10px;align-items:center;margin:12px 0 0;font-size:13.5px}
 .wklg .sw{width:12px;height:12px;border-radius:2px;box-sizing:border-box}
 .wklg .wn{font-weight:700;white-space:nowrap}
 .wklg .wp,.wklg .wd{white-space:nowrap;color:var(--ink2)}
+.wklg .sw.dash{width:18px;height:0;border-top:2.5px dashed #9aa0a8;border-radius:0}   /* 전달 평균 — 점선 */
+.wklg .wg{text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .wklg .wa{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 </head>
@@ -414,7 +416,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.55';
+const APP_VERSION = '2026-12-19.56';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -657,7 +659,7 @@ function vSales(){
   <div class="card"><h2>2. ${sMonLabel(mon)} 요일별 순매출 <span class="hint" style="display:inline">천원</span></h2>
     <div style="position:relative;height:260px;margin-top:4px"><canvas id="slC4"></canvas></div>
     <div id="slLg4" class="wklg"></div>
-    <p class="hint" style="margin:8px 0 0">${mon==='ALL'?'전체 기간의':sMonLabel(mon)+'의'} 주 단위 매출입니다. 월요일을 한 주의 시작으로 보고, 그 달에 하루라도 걸친 주부터 1주로 셉니다 (지출분석과 같음). 이번 주는 막대, 다른 주는 주마다 선 하나로 보여 줍니다 (지난주가 가장 굵은 선). ${mon==='ALL'?'':'달에 걸친 주는 '+sMonLabel(mon)+'에 든 날만 셉니다. '}아직 지나지 않았거나 자료가 없는 요일은 비어 있습니다. 요일 아래 숫자는 ${sMonLabel(mon)} 그 요일의 하루 평균 매출(천원)이고, 회색 점선은 전달의 요일별 하루 평균입니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">${mon==='ALL'?'전체 기간의':sMonLabel(mon)+'의'} 주 단위 매출입니다. 월요일을 한 주의 시작으로 보고, 그 달에 하루라도 걸친 주부터 1주로 셉니다 (지출분석과 같음). 이번 주는 막대, 다른 주는 주마다 선 하나로 보여 줍니다 (지난주가 가장 굵은 선). ${mon==='ALL'?'':'달에 걸친 주는 '+sMonLabel(mon)+'에 든 날만 셉니다. '}아직 지나지 않았거나 자료가 없는 요일은 비어 있습니다. 요일 아래 숫자는 ${sMonLabel(mon)} 그 요일의 하루 평균 매출(천원)이고, 회색 점선은 전달의 요일별 하루 평균입니다. 주별 금액은 천원이고, ( )는 그 주에 기록된 요일들의 전달 하루 평균을 더한 값과의 차이입니다.</p></div>
   <div class="card"><h2>분석</h2>
     <h3 style="font-size:14px;margin:12px 0 6px">일별 <span class="hint" style="display:inline">${sMonLabel(mon)}</span></h3>${anDayTable(days, sMonLabel(mon))}
     <h3 style="font-size:14px;margin:18px 0 6px">월별 <span class="hint" style="display:inline">금액 천원 · 위 기간 선택과 상관없이 전체 달</span></h3>${anMonTable()}
@@ -811,16 +813,21 @@ function drawSales(){
     const lg4 = document.getElementById('slLg4');
     if(lg4) lg4.innerHTML = wk.slice().reverse().concat([{k:cw,col:'#2a78d6',bar:1}]).map(x=>{   // 1주부터 차례로, 이번 주(막대)는 맨 끝
         const ds = wDays(x.k), t = ds.reduce((s,d)=>s+sTotal(d),0);
+        // 전달 증감 — 이 주에 기록된 요일마다 전달 같은 요일 하루 평균을 더한 값과 비교 (천원)
+        let dl = '';
+        if(mon!=='ALL'){ const pm = prevMonK(mon), pw = sWdStat(sDays().filter(d=>d.slice(0,7)===pm));
+          if(ds.length && ds.every(d=>pw[wdIdx(d)].avg!=null)){ const pt = ds.reduce((s,d)=>s+pw[wdIdx(d)].avg,0), g = Math.round((t-pt)/1000);
+            dl = `<span class="${g<0?'out':g>0?'in':''}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` } }
         return `<span class="sw" style="${x.bar?'border:2px solid '+x.col:'background:'+x.col}"></span>`
-          + `<span class="wn">${esc(relName(x.k))}</span><span class="wp">${wSpan(x.k)}</span>`
-          + `<span class="wd">(${ds.length}일)</span><span class="wa">₩ ${won(t)}</span>` }).join('');
+          + `<span class="wn">${esc(relName(x.k).replace('(이번 주)',''))}</span><span class="wp">${wSpan(x.k)}</span>`
+          + `<span class="wd">(${ds.length}일)</span><span class="wa">₩ ${chun(t)}</span><span class="wg">${dl}</span>` }).join('');
     const wkOf = [cw].concat(wk.map(x=>x.k));
     /* 전달 요일별 하루 평균 — 회색 점선 (누계를 고르면 없음) */
     const pm = mon==='ALL' ? '' : (()=>{ const y=+mon.slice(0,4), m=+mon.slice(5,7); return m===1 ? (y-1)+'-12' : y+'-'+String(m-1).padStart(2,'0') })();
     const pDays = pm ? sDays().filter(d=>d.slice(0,7)===pm) : [];
     const pAvg = pDays.length ? sWdStat(pDays).map(x=>x.avg==null?null:x.avg/1000) : null;
     const pName = pAvg ? sMonLabel(pm)+' 요일 평균' : '';
-    if(lg4 && pAvg) lg4.innerHTML += `<span class="sw" style="border-top:2px dashed #9aa0a8;height:0;align-self:center"></span><span class="wn">${pName}</span><span class="wp"></span><span class="wd">(${pDays.length}일)</span><span class="wa"></span>`;
+    if(lg4 && pAvg) lg4.innerHTML += `<span class="sw dash"></span><span class="wn" style="grid-column:span 2">${pName}</span><span class="wd">(${pDays.length}일)</span><span class="wa"></span><span class="wg"></span>`;
     const wdAvg = sWdStat(days);                                          // 요일 아래에 그 요일 하루 평균 (천원)
     const lab4 = WD_LAB.map((w,j)=>[w, wdAvg[j].avg==null ? '-' : Math.round(wdAvg[j].avg/1000)+'']);
     mk('slC4',{data:{labels:lab4,datasets:[
@@ -1498,6 +1505,7 @@ const prevMon = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? 
 /* 전달 대비 증감 — '(+ 12,000)' 지출이 늘면 빨강, 줄면 초록 */
 const dltTxt = (cur, prev) => { if(prev==null) return ''; const g = Math.round(cur - prev);
   return `<span class="${g>0?'out':g<0?'in':''}" style="${g?'':'color:#9aa0a8'}">(${g>0?'+ ':g<0?'− ':''}${won(Math.abs(g))})</span>` };
+const prevMonK = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') };
 function costCollect(){
   const q = s => document.querySelector(s), hq = {};
   document.querySelectorAll('[data-hq]').forEach(i=>{ const k=i.dataset.hq, a=numIn(i.value), m=(document.querySelector(`[data-hqm="${k}"]`)||{}).value||'';
