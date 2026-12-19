@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.25">
+<meta name="app-version" content="2026-12-19.26">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -383,10 +383,10 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 .slv b{font-weight:700}.slv small{font-size:11px;color:var(--mute)}
 .hrtl{margin-top:4px}
 .hrh{font-size:11.5px;color:var(--mute);margin:2px 0 3px}
-.hrr{position:relative;height:24px;border-top:1px dashed var(--line2)}
-.hrn{position:absolute;left:0;top:2px;font-size:11.5px;font-weight:600;line-height:1.05;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.hrr{position:relative;height:15px;border-top:1px dashed var(--line2)}   /* 근무 줄 — 얇게 */
+.hrn{position:absolute;left:0;top:1px;font-size:10.5px;font-weight:600;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .hrn small{display:block;font-size:9.5px;font-weight:400;color:var(--mute)}
-.hrc{position:absolute;top:5px;height:14px;border-radius:3px}
+.hrc{position:absolute;top:4px;height:7px;border-radius:2px}
 .wklg{display:grid;grid-template-columns:repeat(5,auto);justify-content:start;gap:5px 10px;align-items:center;margin:12px 0 0;font-size:13.5px}
 .wklg .sw{width:12px;height:12px;border-radius:2px;box-sizing:border-box}
 .wklg .wn{font-weight:700;white-space:nowrap}
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.25';
+const APP_VERSION = '2026-12-19.26';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -943,7 +943,7 @@ function hrDraw(){
   hrT.style.left = (area.left+6)+'px'; hrT.style.top = (area.top+4)+'px';   // 매출 표시 — 그래프 안 왼쪽 위
   tl.innerHTML = !ok ? '' : !rows.length ? `<p class="hint" style="margin:6px 0 0;padding-left:${area.left}px">이 ${hrSel.wd!=null?'요일':'날'}의 근무 기록이 없습니다.</p>`
     : rows.map(r=>`<div class="hrr">
-      <span class="hrn" style="width:${area.left-4}px;top:5px" title="${esc(r.name)}">${esc(r.name)}</span>
+      <span class="hrn" style="width:${area.left-4}px" title="${esc(r.name)}">${esc(r.name)}</span>
       ${r.frac.map((f,i)=> f>0 ? `<span class="hrc" title="${esc(r.name)} ${SALES_HOURS[i]}시 ${hrSel.wd!=null?Math.round(f*100)+'%':Math.round(f*60)+'분'}"
         style="left:${area.left+i*cw+1}px;width:${Math.max(2,cw-2)}px;background:${r.color};opacity:${(0.25+0.75*Math.min(1,f)).toFixed(2)}"></span>` : '').join('')}</div>`).join('');
   /* 2번 — 직원별 매출 (요일별 합계) */
