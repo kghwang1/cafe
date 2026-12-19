@@ -318,6 +318,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-19 : 계획수립 — [적용] 단추 뺌, [완료] → [근무표] (계획 저장 뒤 실제 관리자 주간근무표로)
 // 2026-12-19 : 주간근무표 [📂 불러오기] 계획을 골라 근무표에 덮어씀 · [적용] 지금 근무표를 실제로 저장하고 예정 스케줄 만듦
 // 2026-12-19 : 계획수립 화면에 [📥 적용] (저장된 계획을 골라 실제 주간근무표로 불러와 예정까지 만듦), 주간근무표 버튼 이름 '📥 계획 불러와 적용'
 // 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
@@ -2605,12 +2606,12 @@ async function realBackup() {
   const j = await r.json(); if (!r.ok) throw new Error(j.error || '실제 자료를 받지 못했습니다'); return j;
 }
 async function endAdminPractice() {
-  if (PLAN) { if (!await flushPlan() && !confirm('계획을 서버에 저장하지 못했습니다. 그래도 홈으로 갈까요?')) return; }
+  if (PLAN) { if (!await flushPlan() && !confirm('계획을 서버에 저장하지 못했습니다. 그래도 근무표로 갈까요?')) return; }
   else if (TPL_DIRTY && !confirm('연습 근무표에 저장하지 않은 변경이 있습니다. 그래도 홈으로 갈까요?')) return;
-  ADMPRAC = false; PLAN = ''; setPractice(false); PIN = ''; TPL_DIRTY = false; TAB = 'tpl';
-  if (PLANPAGE) { location.href = './'; return; }                         // 계획수립 화면: 끝내면 홈으로
+  ADMPRAC = false; PLAN = ''; setPractice(false); PIN = ''; TPL = null; TPL_DIRTY = false; TAB = 'tpl';   // TPL 비움 → 실제 근무표를 새로 받아 옴
+  if (PLANPAGE) try { history.replaceState(null, '', location.pathname); } catch (e) { }   // 계획수립 → [근무표]: 실제 관리자 주간근무표로 (주소에서 ?plan 뺌)
   try { ME = await api('/login'); } catch (e) { location.href = './'; return; }
-  renderAdmin(); toast('연습을 끝내고 실제 화면으로 돌아왔습니다');
+  renderAdmin(); toast(PLANPAGE ? '주간근무표입니다. [📂 불러오기]로 계획을 불러와 [적용]하세요' : '연습을 끝내고 실제 화면으로 돌아왔습니다', 3500);
 }
 async function renderAdmin() {
   const wk = TAB === 'grid' ? api('/week?from=' + WEEK) : null; if (wk) wk.catch(() => {});
@@ -2625,17 +2626,16 @@ async function renderAdmin() {
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   $('#app').innerHTML = `<header class="ghd${BAKONLY ? '' : ' hastab'}"><div class="gin"><div class="ttl">${ADMPRAC ? '' : '<a class="homeln" href="./" aria-label="홈으로">🏠<span class="ht"> 홈</span></a>'}<div class="plhead"><h1>${ADMPRAC ? '계획수립' : BAKONLY ? '백업' : '관리자'}</h1></div>
       <span class="hbtn">${ADMPRAC
-      ? '<button class="sm" id="plNew">＋ 새 계획</button><button class="sm" id="plSave">저장</button><button class="sm" id="plDel">삭제</button><button class="sm" id="plApply" style="background:#2e7d32;color:#fff;border-color:#2e7d32">📥 적용</button><button class="sm pri" id="pracEnd">완료</button>'
+      ? '<button class="sm" id="plNew">＋ 새 계획</button><button class="sm" id="plSave">저장</button><button class="sm" id="plDel">삭제</button><button class="sm pri" id="pracEnd">근무표</button>'
       : `<button class="sm" id="out">로그아웃</button>`}</span></div>
     ${BAKONLY ? '' : ADMPRAC ? `<nav class="gtabs">${pnames.map(n => `<button class="${n === PLAN ? 'on' : ''}" data-plan="${esc(n)}">${esc(n)}${n === PLAN && (TPL_DIRTY || PLAN_CHG) ? '*' : ''}</button>`).join('')}</nav>`
       : `<nav class="gtabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>`}</div></header>
-    <div class="wrap">${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">직원은 <b>관리자 직원 명단</b>을 그대로 씁니다. 계획마다 <b>주간근무표</b>가 따로 저장되고 (바꾸면 자동 저장), 실제 운영에는 반영되지 않습니다. 계획을 실제 주간근무표로 쓰려면 위 <b>[📥 적용]</b>을 누르세요.</div>` : ''}<div id="body"></div></div>`;
+    <div class="wrap">${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">직원은 <b>관리자 직원 명단</b>을 그대로 씁니다. 계획마다 <b>주간근무표</b>가 따로 저장되고 (바꾸면 자동 저장), 실제 운영에는 반영되지 않습니다. 계획을 실제로 쓰려면 위 <b>[근무표]</b>로 가서 <b>[📂 불러오기]</b> → <b>[적용]</b>을 누르세요.</div>` : ''}<div id="body"></div></div>`;
   if (BAKONLY && EMBED) { const t = document.querySelector('#app .ghd'); if (t) t.remove(); }   // 자료 화면 안: 위 제목·홈 줄 없이
   if ($('#out')) $('#out').onclick = logout;
   if ($('#pracEnd')) $('#pracEnd').onclick = endAdminPractice;
   if ($('#plSave')) $('#plSave').onclick = async () => { PLAN_CHG = true; if (await flushPlan()) toast(`「${PLAN}」 계획을 저장했습니다`); };
   if ($('#plDel')) $('#plDel').onclick = planDelete;
-  if ($('#plApply')) $('#plApply').onclick = applyPlan;              // 계획수립 화면에서 바로 실제 주간근무표로 불러와 적용
   if ($('#plNew')) $('#plNew').onclick = planNew;
   document.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => switchPlan(b.dataset.plan));
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
