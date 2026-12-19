@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.12">
+<meta name="app-version" content="2026-12-19.13">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -364,6 +364,12 @@ ol.steps small{color:var(--mute);display:block}
 .scal .ch.hw b{display:block;font-size:12.5px;line-height:1.2}
 .scal .ch.hw small{display:block;font-size:10px;font-weight:500;line-height:1.2;color:var(--mute);font-variant-numeric:tabular-nums}
 .scal .ch.hw.on small{color:rgba(255,255,255,.9)}
+.scal.sm .cg{gap:2px}
+.scal.sm .cd{min-height:0;padding:3px 0;border-radius:6px}
+.scal.sm .cd b{font-size:12.5px;line-height:1.25}
+.scal.sm .ch.hw{padding:2px 0;border-radius:6px}
+.slv{position:absolute;left:52px;top:4px;font-size:12.5px;line-height:1.35;color:var(--ink);background:rgba(255,255,255,.85);border-radius:5px;padding:1px 6px;pointer-events:none;white-space:nowrap}
+.slv b{font-weight:700}.slv small{font-size:11px;color:var(--mute)}
 .hrtl{margin-top:4px}
 .hrh{font-size:11.5px;color:var(--mute);margin:2px 0 3px}
 .hrr{position:relative;height:24px;border-top:1px dashed var(--line2)}
@@ -389,7 +395,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.12';
+const APP_VERSION = '2026-12-19.13';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -610,10 +616,8 @@ function vSales(){
   <div class="card"><h2>1. ${sMonLabel(mon)} 시간대별 매출 <span class="hint" style="display:inline">천원 · 요일 평균 세로축 120 · 날짜 세로축 180 고정</span></h2>
     <div class="tools no-print" style="margin:6px 0 4px;gap:6px"><button class="btn g sm" data-free id="slAllAvg">전체 평균</button>
       <span class="hint" style="margin:0">요일을 누르면 그 요일 평균, 날짜를 누르면 그 날 시간대 매출</span></div>
-    <div id="slLg" class="scal"></div>
-    <p class="hint no-print" style="margin:0 0 8px">요일과 날짜 아래 숫자는 하루 평균 매출·그 날 순매출(천원)입니다.</p>
-    <h3 id="slWdT" style="font-size:14.5px;margin:10px 0 6px"></h3>
-    <div style="position:relative;height:260px"><canvas id="slC1"></canvas></div></div>
+    <div id="slLg" class="scal sm"></div>
+    <div style="position:relative;height:260px;margin-top:8px"><canvas id="slC1"></canvas><div id="slWdT" class="slv"></div></div></div>
   <div class="card"><h2>2. ${sMonLabel(mon)} 요일별 순매출 <span class="hint" style="display:inline">천원</span></h2>
     <div style="position:relative;height:260px;margin-top:4px"><canvas id="slC4"></canvas></div>
     <div id="slLg4" class="wklg"></div>
@@ -687,15 +691,15 @@ function salesCal(days){                          // 1번 달력 — 머리(요�
   const wa = sWdStat(days);
   const ms = []; days.forEach(d=>{ const m=d.slice(0,7); if(ms.indexOf(m)<0) ms.push(m) });
   const hdr = WD_LAB.map((w,j)=>{ const on = !salesDay && salesWd===j;
-    return `<button class="ch hw${j===5?' sa':j===6?' su':''}${on?' on':''}" data-free data-hw="${j}"${wa[j].n?'':' disabled'}><b>${w}</b><small>${wa[j].avg==null?'-':Math.round(wa[j].avg/1000)}</small></button>` }).join('');
+    return `<button class="ch hw${j===5?' sa':j===6?' su':''}${on?' on':''}" data-free data-hw="${j}"${wa[j].n?'':' disabled'}><b>${w}</b></button>` }).join('');
   lg.innerHTML = ms.map(m=>{
     const [y,mm] = m.split('-').map(Number), last = new Date(y,mm,0).getDate(), lead = wdIdx(m+'-01'), cells = [];
     for(let i=0;i<lead;i++) cells.push('<span class="cd em"></span>');
     for(let dd=1; dd<=last; dd++){ const d = m+'-'+String(dd).padStart(2,'0');
-      if(!has[d]){ cells.push(`<span class="cd no"><b>${dd}</b><small>&nbsp;</small></span>`); continue }
+      if(!has[d]){ cells.push(`<span class="cd no"><b>${dd}</b></span>`); continue }
       const on = salesDay===d, inWd = !salesDay && salesWd===wdIdx(d);
       cells.push(`<button class="cd${on?' on':''}" data-free data-sday="${d}" title="${sLab(d)} ${won(sTotal(d))}원"
-        style="${on?'background:#eb6834;border-color:#eb6834':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}</b><small>${Math.round(sTotal(d)/1000)}${SALES_PART[d]?'*':''}</small></button>`) }
+        style="${on?'background:#eb6834;border-color:#eb6834':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}${SALES_PART[d]?'*':''}</b></button>`) }
     return (ms.length>1 ? `<div class="cm">${y}년 ${mm}월</div>` : '') + `<div class="cg">${hdr}${cells.join('')}</div>` }).join('');
   lg.querySelectorAll('[data-sday]').forEach(b=>b.onclick=()=>{ salesDay = b.dataset.sday; drawSales() });
   lg.querySelectorAll('[data-hw]').forEach(b=>b.onclick=()=>{ if(b.disabled) return; salesDay = ''; salesWd = +b.dataset.hw; drawSales() });
@@ -732,7 +736,7 @@ function drawSales(){
   let YM;
   if(salesDay){
     YM = Y2_MAX;
-    if(wdT) wdT.textContent = sLab(salesDay)+' · 순매출 '+won(sTotal(salesDay))+'원'+(SALES_PART[salesDay]?' (일부 시간 빠짐)':'');
+    if(wdT) wdT.innerHTML = esc(sLab(salesDay))+' <b>'+won(sTotal(salesDay))+'원</b>'+(SALES_PART[salesDay]?' <small>일부 시간 빠짐</small>':'');
     SALES[salesDay].forEach((v,i)=>{ const h = SALES_HOURS[i];
       if(sPart(salesDay,h) || (h<9 && v===0) || (h===22 && v===0)) return;
       const k = v/1000, s1 = seg(h, Math.min(k, YM), '#eb6834', LINE_W, h+'시~'+(h+1)+'시');
@@ -740,7 +744,7 @@ function drawSales(){
   } else {
     YM = Y1_MAX;
     const days1 = salesWd<0 ? days : days.filter(d=>wdIdx(d)===salesWd), t = days1.reduce((a,d)=>a+sTotal(d),0);
-    if(wdT) wdT.textContent = (salesWd<0 ? '전체' : WD_LAB[salesWd]+'요일')+' 평균 · '+days1.length+'일 · 하루 평균 매출 '+won(days1.length?t/days1.length:0)+'원';
+    if(wdT) wdT.innerHTML = (salesWd<0 ? '전체' : WD_LAB[salesWd]+'요일')+' 평균 <b>'+won(days1.length?t/days1.length:0)+'원</b> <small>'+days1.length+'일</small>';
     sHourAvg(days1).forEach((v,i)=>{ if(v==null) return;
       const h = SALES_HOURS[i], k = v/1000, s1 = seg(h, Math.min(k, YM), '#2a78d6', LINE_W, h+'시~'+(h+1)+'시');
       s1.borderWidth = Math.max(1, +(LINE_W*k/BASE_K).toFixed(2)); s1.realK = k; segs.push(s1) });   // 세로축을 넘으면 맨 위에 그리고, 금액은 실제 값으로
@@ -748,7 +752,9 @@ function drawSales(){
   const o1 = hourOpts({displayColors:false,
       callbacks:{title:it=>it[0].dataset.label, label:c=>kWon(c.dataset.realK)+(c.dataset.realK>YM?' (축 위로 넘침)':'')}});
   o1.scales.y.min = 0; o1.scales.y.max = YM; o1.scales.y.ticks.stepSize = YM===Y1_MAX ? 20 : 30;
+  o1.layout = { padding:{ top:24 } };                 // 그래프 위에 매출 표시 자리
   mk('slC1',{type:'line',data:{datasets:segs},options:o1});
+  if(wdT){ const ca = salesCharts[salesCharts.length-1].chartArea; wdT.style.left = (ca.left+2)+'px'; wdT.style.top = Math.max(0, ca.top-24)+'px' }   // 매출 표시 — 그래프 왼쪽 위
   /* 3번 — 고른 달의 주 단위 매출: 이번 주(또는 그 달 마지막 주)는 막대, 다른 주는 주마다 선 하나.
      달에 걸친 주는 그 달에 든 날만 센다 (누계를 고르면 전체 기간) */
   const inSel = {}; days.forEach(d=>inSel[d]=1);
