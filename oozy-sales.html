@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.8">
+<meta name="app-version" content="2026-12-19.9">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -358,6 +358,15 @@ ol.steps small{color:var(--mute);display:block}
 .scal .cd.on{color:#fff}.scal .cd.on small{color:rgba(255,255,255,.9)}
 .scal .cd.no{background:#f6f7f9;border-color:var(--line2);color:#c3c9d3;cursor:default}
 .scal .cd.em{visibility:hidden}
+.scal .ch.hw{border:1px solid var(--line);background:#fff;border-radius:7px;font-family:inherit;cursor:pointer;padding:4px 0}
+.scal .ch.hw.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.scal .ch.hw:disabled{opacity:.4;cursor:default}
+.hrtl{margin-top:4px}
+.hrh{font-size:11.5px;color:var(--mute);margin:2px 0 3px}
+.hrr{position:relative;height:24px;border-top:1px dashed var(--line2)}
+.hrn{position:absolute;left:0;top:2px;font-size:11.5px;font-weight:600;line-height:1.05;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.hrn small{display:block;font-size:9.5px;font-weight:400;color:var(--mute)}
+.hrc{position:absolute;top:5px;height:14px;border-radius:3px}
 .wklg{display:grid;grid-template-columns:repeat(5,auto);justify-content:start;gap:5px 10px;align-items:center;margin:12px 0 0;font-size:13.5px}
 .wklg .sw{width:12px;height:12px;border-radius:2px;box-sizing:border-box}
 .wklg .wn{font-weight:700;white-space:nowrap}
@@ -372,22 +381,24 @@ ol.steps small{color:var(--mute);display:block}
       <a class="homeln" href="./" aria-label="홈으로">🏠<span class="ht"> 홈</span></a>
       <h1 id="hTitle">분석</h1>
     </div>
-    <nav id="anNav"><button data-tab="sales">매출분석</button><button data-tab="cost">지출분석</button><button data-tab="total">누계</button><button data-tab="water">수도요금</button><button data-tab="elec">전기요금</button></nav>
+    <nav id="anNav"><button data-tab="sales">매출분석</button><button data-tab="staff">인적분석</button><button data-tab="cost">지출분석</button><button data-tab="total">누계</button><button data-tab="water">수도요금</button><button data-tab="elec">전기요금</button></nav>
   </div>
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.8';
+const APP_VERSION = '2026-12-19.9';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec' ? t : 'sales' }catch(e){ return 'sales' } })();
+let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
 function render(){
-  document.getElementById('view').oninput = null;   // 지출분석 입력 감시가 다른 탭에 남지 않게
+  document.getElementById('view').oninput = null;
+  hrCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); hrCharts=[];   // 지출분석 입력 감시가 다른 탭에 남지 않게
   document.querySelectorAll('#anNav [data-tab]').forEach(b=>{ b.classList.toggle('on', b.dataset.tab===tab);
     b.onclick=()=>{ tab=b.dataset.tab; if(tab==='total') TOT=null; try{ localStorage.setItem('oozyAnTab',tab) }catch(e){} window.scrollTo(0,0); render() } });
   if(tab==='elec'){ salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts=[]; document.getElementById('view').innerHTML = vElec(); bindElec(); return }
   if(tab==='water'){ salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts=[]; document.getElementById('view').innerHTML = vWater(); bindWater(); return }
   if(tab==='total'){ salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts=[]; document.getElementById('view').innerHTML = vTotal(); bindTotal(); return }
+  if(tab==='staff'){ salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts=[]; document.getElementById('view').innerHTML = vStaff(); bindStaff(); return }
   if(tab==='cost'){ salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts=[]; document.getElementById('view').innerHTML = vCost(); bindCost(); return }
   document.getElementById('view').innerHTML = vSales(); bindSales();
 }
@@ -807,6 +818,157 @@ function drawSales(){
   }
 }
 
+
+/* ── 인적분석 ──
+   매출(SALES)과 근무 기록(근무관리 서버 /admin/punches · 관리자만)을 시간 단위로 겹쳐 봅니다.
+   1. 일자별 매출: 달력에서 날짜를 고르면 그날 시간대 매출과 그 시간에 일한 직원,
+      요일(달력 머리)을 고르면 그 요일 평균 시간대 매출과 그 요일에 일한 직원(몇 번 일했는지 진하기로)
+   2. 직원별 매출: 시간마다 그 시간 매출을 일한 직원끼리 나눠(두 명이 한 시간 내내 일하면 반씩, 일부만 일하면 일한 분만큼) 요일별로 더함 */
+let hrMon = '', hrSel = null, HR = null, hrBusy = false, hrCharts = [];
+const hrDays = () => sDays().filter(d=>d.slice(0,7)===hrMon);
+function hrMonths(){ const ms = sMonths(); if(ms.indexOf(hrMon)<0) hrMon = ms[ms.length-1]||''; return ms }
+async function hrLoad(){
+  if(hrBusy) return; hrBusy = true; const mon = hrMon;
+  const [y,m] = mon.split('-').map(Number), from = new Date(y,m-1,1).getTime(), to = new Date(y,m,1).getTime();
+  try{
+    const [pu, st] = await Promise.all([ api('/admin/punches?from='+from+'&to='+to), api('/admin/staff') ]);
+    const col = {}; (Array.isArray(st)?st:[]).forEach(s=>col[s.id]=s.color);
+    HR = { mon, punches:(Array.isArray(pu)?pu:[]).filter(x=>x.status!=='missing'), col };
+  }catch(e){ HR = { mon, err:e.message } }
+  hrBusy = false; if(tab==='staff') render();
+}
+/* 그날 직원별·시간별 근무 분 (7~22시 16칸) */
+function hrWork(d){
+  if(!HR || HR.err) return [];
+  const d0 = new Date(d+'T00:00:00').getTime(), now = Date.now(), by = {};
+  HR.punches.forEach(p=>{
+    let s = +p.start, e = p.end==null ? (p.status==='open' && now-s < 16*36e5 ? now : null) : +p.end;
+    if(e==null || e<=d0 || s>=d0+864e5) return;
+    const x = by[p.staff_id] || (by[p.staff_id] = { id:p.staff_id, name:p.name, color:HR.col[p.staff_id]||'#7a7a7a', min:SALES_HOURS.map(()=>0) });
+    SALES_HOURS.forEach((h,i)=>{ const hs = d0+h*36e5, he = hs+36e5; x.min[i] += Math.max(0, Math.min(e,he)-Math.max(s,hs))/6e4 });
+  });
+  return Object.values(by).filter(x=>x.min.some(v=>v>0)).sort((a,b)=>a.min.findIndex(v=>v>0)-b.min.findIndex(v=>v>0) || a.id-b.id);
+}
+/* 직원별 나눈 매출: {sid:{name,color,wd:[7],tot,min}}, 기록 없는 시간 매출 = none */
+function hrShare(days){
+  const out = {}; let none = 0;
+  days.forEach(d=>{ const ws = hrWork(d), j = wdIdx(d);
+    SALES[d].forEach((v,i)=>{ if(!v) return;
+      const tm = ws.reduce((a,x)=>a+x.min[i],0); if(!tm){ none += v; return }
+      ws.forEach(x=>{ if(!x.min[i]) return;
+        const o = out[x.id] || (out[x.id] = { name:x.name, color:x.color, wd:[0,0,0,0,0,0,0], tot:0, min:0 });
+        const g = v * x.min[i] / tm; o.wd[j] += g; o.tot += g }) });
+    ws.forEach(x=>{ const o = out[x.id]; if(o) o.min += x.min.reduce((a,b)=>a+b,0) });
+  });
+  return { list:Object.values(out).sort((a,b)=>b.tot-a.tot), none };
+}
+function vStaff(){
+  const ms = hrMonths();
+  if(!ms.length) return '<div class="card"><p class="hint" style="margin:0">매출 자료가 없습니다.</p></div>';
+  const days = hrDays(), ml = sMonLabel(hrMon);
+  if(!hrSel || (hrSel.d && days.indexOf(hrSel.d)<0)) hrSel = { d: days[days.length-1] };
+  const msg = !HR || HR.mon!==hrMon ? '<p class="hint" style="margin:6px 0 0">근무 기록을 불러오는 중...</p>'
+    : HR.err ? `<p class="out" style="margin:6px 0 0">근무 기록을 불러오지 못했습니다: ${esc(HR.err)}${/권한/.test(HR.err)?' (관리자로 로그인한 기기에서만 볼 수 있습니다)':''} <button class="btn g sm" id="hrRetry">다시 불러오기</button></p>` : '';
+  return `
+  <div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <b>기간</b>
+    <select id="hrMon" style="width:auto;min-width:140px;font-size:15px">${ms.map(m=>`<option value="${m}" ${m===hrMon?'selected':''}>${m.slice(0,4)}년 ${sMonLabel(m)}</option>`).join('')}</select>
+    <span class="hint" style="margin:0">${days.length}일 · 근무관리 기록과 매출을 시간 단위로 맞춰 봅니다</span>
+  </div>
+  <div class="card"><h2>1. ${ml} 일자별 매출 <span class="hint" style="display:inline">천원</span></h2>
+    <div id="hrCal" class="scal" style="margin-top:8px"></div>
+    <p class="hint no-print" style="margin:0 0 8px">날짜를 누르면 그 날, 맨 위 요일을 누르면 그 요일 평균을 봅니다. 칸 아래 숫자는 그 날 순매출(천원)입니다.</p>
+    <h3 id="hrT" style="font-size:14.5px;margin:10px 0 6px"></h3>
+    <div style="position:relative;height:220px"><canvas id="hrC1"></canvas></div>
+    <div id="hrTl" class="hrtl"></div>${msg}</div>
+  <div class="card"><h2>2. ${ml} 직원별 매출 <span class="hint" style="display:inline">천원 · 요일별 합계</span></h2>
+    <div style="position:relative;height:280px;margin-top:6px"><canvas id="hrC2"></canvas></div>
+    <div id="hrTb"></div>
+    <p class="hint" style="margin:8px 0 0">시간마다 그 시간 매출을 그때 일한 직원끼리 나눠 더했습니다. 두 명이 한 시간 내내 함께 일하면 반씩, 한 명이 일부만 일했으면 일한 분(分)만큼 나눕니다. 근무 기록이 없는 시간의 매출은 "기록 없음"으로 따로 셉니다.</p></div>`;
+}
+function hrCal(days){
+  const box = document.getElementById('hrCal'); if(!box) return;
+  const has = {}; days.forEach(d=>has[d]=1);
+  const [y,mm] = hrMon.split('-').map(Number), last = new Date(y,mm,0).getDate(), lead = wdIdx(hrMon+'-01'), cells = [];
+  for(let i=0;i<lead;i++) cells.push('<span class="cd em"></span>');
+  for(let dd=1; dd<=last; dd++){ const d = hrMon+'-'+String(dd).padStart(2,'0');
+    if(!has[d]){ cells.push(`<span class="cd no"><b>${dd}</b><small>&nbsp;</small></span>`); continue }
+    const on = hrSel.d===d, inWd = hrSel.wd!=null && wdIdx(d)===hrSel.wd;
+    cells.push(`<button class="cd${on?' on':''}" data-hd="${d}" style="${on?'background:var(--accent);border-color:var(--accent)':inWd?'background:var(--accent-l);border-color:var(--accent)':''}"><b>${dd}</b><small>${Math.round(sTotal(d)/1000)}${SALES_PART[d]?'*':''}</small></button>`) }
+  const wdN = WD_LAB.map((_,j)=>days.filter(d=>wdIdx(d)===j).length);
+  box.innerHTML = `<div class="cg">${WD_LAB.map((w,j)=>`<button class="ch hw${j===5?' sa':j===6?' su':''}${hrSel.wd===j?' on':''}" data-hw="${j}"${wdN[j]?'':' disabled'}>${w}</button>`).join('')}${cells.join('')}</div>`;
+  box.querySelectorAll('[data-hd]').forEach(b=>b.onclick=()=>{ hrSel = { d:b.dataset.hd }; hrDraw() });
+  box.querySelectorAll('[data-hw]').forEach(b=>b.onclick=()=>{ if(b.disabled) return; hrSel = { wd:+b.dataset.hw }; hrDraw() });
+}
+function hrDraw(){
+  hrCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); hrCharts = [];
+  const days = hrDays(); if(!document.getElementById('hrC1')) return;
+  hrCal(days);
+  const ok = HR && HR.mon===hrMon && !HR.err;
+  /* 1번 — 고른 날(또는 요일 평균)의 시간대 매출 + 일한 직원 */
+  let vals, rows, title;
+  if(hrSel.wd!=null){
+    const ds = days.filter(d=>wdIdx(d)===hrSel.wd), t = ds.reduce((a,d)=>a+sTotal(d),0);
+    vals = sHourAvg(ds).map(v=>v==null?null:v/1000);
+    title = `${WD_LAB[hrSel.wd]}요일 평균 · ${ds.length}일 · 하루 평균 매출 ${won(ds.length?t/ds.length:0)}원`;
+    const by = {}; ds.forEach(d=>hrWork(d).forEach(x=>{ const o = by[x.id] || (by[x.id] = { name:x.name, color:x.color, min:SALES_HOURS.map(()=>0), n:0 });
+      o.n++; x.min.forEach((v,i)=>o.min[i]+=v) }));
+    rows = Object.values(by).map(o=>Object.assign(o, { frac:o.min.map(v=>v/(60*ds.length)), sub:o.n+'일' }))
+      .sort((a,b)=>a.frac.findIndex(v=>v>0)-b.frac.findIndex(v=>v>0) || b.n-a.n);
+  } else {
+    const d = hrSel.d;
+    vals = SALES[d].map((v,i)=>sPart(d,SALES_HOURS[i]) ? null : v/1000);
+    title = `${sLab(d)} · 순매출 ${won(sTotal(d))}원${SALES_PART[d]?' (일부 시간 빠짐)':''}`;
+    rows = hrWork(d).map(x=>Object.assign(x, { frac:x.min.map(v=>v/60), sub:(Math.round(x.min.reduce((a,b)=>a+b,0)/6)/10)+'h' }));
+  }
+  document.getElementById('hrT').textContent = title;
+  const c1 = new Chart(document.getElementById('hrC1'), { type:'bar',
+    data:{ labels:SALES_HOURS.map(String), datasets:[{ data:vals, backgroundColor:'rgba(42,120,214,.75)', borderRadius:3, maxBarThickness:26 }] },
+    options:{ responsive:true, maintainAspectRatio:false, animation:false,
+      plugins:{ legend:{display:false}, tooltip:{ displayColors:false, callbacks:{ title:it=>it[0].label+'시~'+(+it[0].label+1)+'시', label:c=>kWon(c.parsed.y) } } },
+      scales:{ x:{ grid:{display:false}, ticks:{font:{size:11}, autoSkip:false, maxRotation:0} },
+        y:{ beginAtZero:true, grid:{color:'#e6e4de'}, ticks:{font:{size:11}}, afterFit:s=>{ s.width = Math.max(s.width, 52) } } } } });
+  hrCharts.push(c1);
+  const tl = document.getElementById('hrTl');
+  const area = c1.chartArea, n = SALES_HOURS.length, cw = (area.right-area.left)/n;
+  tl.innerHTML = !ok ? '' : !rows.length ? `<p class="hint" style="margin:6px 0 0;padding-left:${area.left}px">이 ${hrSel.wd!=null?'요일':'날'}의 근무 기록이 없습니다.</p>`
+    : `<div class="hrh" style="padding-left:${area.left}px">일한 직원</div>` + rows.map(r=>`<div class="hrr">
+      <span class="hrn" style="width:${area.left-4}px" title="${esc(r.name)}">${esc(r.name)}<small>${r.sub}</small></span>
+      ${r.frac.map((f,i)=> f>0 ? `<span class="hrc" title="${esc(r.name)} ${SALES_HOURS[i]}시 ${hrSel.wd!=null?Math.round(f*100)+'%':Math.round(f*60)+'분'}"
+        style="left:${area.left+i*cw+1}px;width:${Math.max(2,cw-2)}px;background:${r.color};opacity:${(0.25+0.75*Math.min(1,f)).toFixed(2)}"></span>` : '').join('')}</div>`).join('');
+  /* 2번 — 직원별 매출 (요일별 합계) */
+  const tb = document.getElementById('hrTb');
+  if(!ok){ tb.innerHTML = ''; return }
+  const sh = hrShare(days);
+  hrCharts.push(new Chart(document.getElementById('hrC2'), { type:'bar',
+    data:{ labels:WD_LAB, datasets: sh.list.map(o=>({ label:o.name, data:o.wd.map(v=>v/1000), backgroundColor:o.color, borderRadius:3, maxBarThickness:18 })) },
+    options:{ responsive:true, maintainAspectRatio:false, animation:false,
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ title:it=>it[0].label+'요일', label:c=>c.dataset.label+' '+kWon(c.parsed.y) } } },
+      scales:{ x:{grid:{display:false},ticks:{font:{size:12}}}, y:{beginAtZero:true,grid:{color:'#e6e4de'},ticks:{font:{size:11}}} } } }));
+  const all = sh.list.reduce((a,o)=>a+o.tot,0) + sh.none;
+  tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">나눈 매출</th><th class="n">시간당</th></tr></thead><tbody>
+    ${sh.list.map(o=>`<tr><td class="nw"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${o.color};margin-right:6px"></span>${esc(o.name)}</td>
+      <td class="n">${(Math.round(o.min/6)/10)}h</td><td class="n"><b>${won(o.tot)}</b><span class="hint" style="margin:0"> ${all?Math.round(o.tot/all*100):0}%</span></td><td class="n">${o.min?won(o.tot/(o.min/60)):'-'}</td></tr>`).join('')}
+    ${sh.none?`<tr><td class="nw hint" style="margin:0">기록 없음</td><td></td><td class="n">${won(sh.none)}<span class="hint" style="margin:0"> ${Math.round(sh.none/all*100)}%</span></td><td></td></tr>`:''}
+    <tr class="sub"><td>합계</td><td></td><td class="n">${won(all)}</td><td></td></tr></tbody></table>`;
+}
+function bindStaff(){
+  const sel = document.getElementById('hrMon');
+  if(sel) sel.onchange = ()=>{ hrMon = sel.value; hrSel = null; HR = null; render() };
+  const rt = document.getElementById('hrRetry'); if(rt) rt.onclick = ()=>{ HR = null; render() };
+  if((!HR || HR.mon!==hrMon) && !hrBusy) hrLoad();
+  withChart(()=>{ if(tab==='staff') try{ hrDraw() }catch(e){ console.error(e) } });
+}
+function withChart(fn){
+  if(window.Chart) return fn();
+  if(chartJsLoading){ const t = setInterval(()=>{ if(window.Chart){ clearInterval(t); fn() } }, 200); return }
+  chartJsLoading = true;
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js';
+  s.onload = ()=>{ chartJsLoading=false; fn() };
+  s.onerror = ()=>{ chartJsLoading=false; const c=document.querySelector('canvas'); if(c) c.parentNode.innerHTML='<p class="hint">그래프 도구를 불러오지 못했습니다. 인터넷 연결 후 다시 열어 주세요.</p>' };
+  document.head.appendChild(s);
+}
 
 
 /* ── 수도요금 (교촌 · 우지 나누기) ──
