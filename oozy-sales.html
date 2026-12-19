@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.10">
+<meta name="app-version" content="2026-12-19.11">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -386,7 +386,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.10';
+const APP_VERSION = '2026-12-19.11';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1497,6 +1497,19 @@ function totCalc(r){
   const cost = hq + pay + rent + elec + water + vat + exT;
   return { m:r.m, sales, hq, pay, rent, elec, water, vat, extra, cost, left: sales - cost };
 }
+const TOT_Y_MAX = 30000;                           // 누계 월별 매출 그래프 세로축 고정 (천원 = 3천만 원)
+function totDraw(){                              // 누계 — 월별 매출 영역 그래프
+  const cv = document.getElementById('tC1'); if(!cv || !TOT) return;
+  salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts = [];
+  const rows = TOT.rows.map(r=>({ m:r.m, k: sDays().filter(d=>d.slice(0,7)===r.m).reduce((a,d)=>a+sTotal(d),0)/1000 }));
+  salesCharts.push(new Chart(cv, { type:'line',
+    data:{ labels: rows.map(r=>(+r.m.slice(5,7))+'월'), datasets:[{ label:'매출', data: rows.map(r=>Math.min(r.k, TOT_Y_MAX)),
+      fill:'origin', backgroundColor:'rgba(42,120,214,.22)', borderColor:'#2a78d6', borderWidth:2.5, pointRadius:4, pointBackgroundColor:'#2a78d6', tension:0 }] },
+    options:{ responsive:true, maintainAspectRatio:false, animation:false,
+      plugins:{ legend:{display:false}, tooltip:{ displayColors:false, callbacks:{ label:c=>'매출 '+won(rows[c.dataIndex].k*1000)+'원'+(rows[c.dataIndex].k>TOT_Y_MAX?' (축 위로 넘침)':'') } } },
+      scales:{ x:{ grid:{display:false}, ticks:{font:{size:12}} },
+        y:{ min:0, max:TOT_Y_MAX, grid:{color:'#e6e4de'}, ticks:{ stepSize:5000, font:{size:11}, callback:v=>(+v).toLocaleString('ko-KR') } } } } }));
+}
 function vTotal(){
   const ys = totYears(); if(ys.indexOf(totYear)<0) totYear = ys[0];
   const head = `<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1522,7 +1535,9 @@ function vTotal(){
     <div class="scroll"><table class="ws" style="min-width:${150+rows.length*92+100}px"><thead><tr><th class="nw">항목</th>${rows.map(r=>`<th class="n">${+r.m.slice(5,7)}월</th>`).join('')}<th class="n">누계</th></tr></thead><tbody>${body}</tbody></table></div>
     <p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
     ${bad.length?`<p class="out" style="margin:8px 0 0">${bad.map(r=>+r.m.slice(5,7)+'월').join('·')} 지출을 불러오지 못했습니다 (${esc(bad[0].err)}). 누계에서는 빠져 있습니다. <button class="btn g sm" id="tRetry">다시 불러오기</button></p>`:''}
-    <p class="hint" style="margin:8px 0 0">매출은 매출분석 자료, 지출은 지출분석에 저장한 금액입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">매출은 매출분석 자료, 지출은 지출분석에 저장한 금액입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
+  <div class="card"><h2>${totYear}년 월별 매출 <span class="hint" style="display:inline">천원 · 세로축 ${won(TOT_Y_MAX)} 고정</span></h2>
+    <div style="position:relative;height:260px;margin-top:6px"><canvas id="tC1"></canvas></div></div>`;
 }
 async function totLoad(){
   totBusy = true; const y = totYear;
@@ -1535,6 +1550,7 @@ function bindTotal(){
   const rt = document.getElementById('tRetry'); if(rt) rt.onclick = () => { TOT = null; render() };
   if((!TOT || TOT.year!==totYear) && !totBusy) totLoad();
   if(!UTIL && !utilBusy) utilLoad();
+  if(TOT && TOT.year===totYear && UTIL) withChart(()=>{ if(tab==='total') try{ totDraw() }catch(e){ console.error(e) } });
 }
 window.addEventListener('beforeunload', e => { if(costDirty || watDirty){ e.preventDefault(); e.returnValue = '' } });
 
