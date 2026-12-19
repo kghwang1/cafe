@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.45">
+<meta name="app-version" content="2026-12-19.46">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -373,6 +373,7 @@ ol.steps small{color:var(--mute);display:block}
 .scal.sm .ch.hw b{display:inline;font-size:12.5px;line-height:1.25}
 .scal.sm .ch.hw{padding:2px 0;border-radius:6px}
 .sumu td{border-bottom:2px solid var(--ink2)!important}
+.tsec td{background:#eef1f6;font-weight:700;font-size:12.5px;color:var(--ink2);padding:6px 8px}   /* 누계 표 — 매출/지출 구분 줄 */
 .sumh th{background:#f5f6f9;font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}.sumh th.n{text-align:right}   /* 요약 표 — 매출 계 아래 머리줄 */
 .sumr td,.sumr td b{color:#c62828}
 .sumgap td{border:0!important;height:14px;padding:0;background:transparent!important}
@@ -407,7 +408,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.45';
+const APP_VERSION = '2026-12-19.46';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1619,15 +1620,12 @@ function vTotal(){
   ].join('');
   const bad = rows.filter(r=>r.err);
   const thead = `<thead><tr><th class="nw">항목</th>${rows.map(r=>`<th class="n">${+r.m.slice(5,7)}월</th>`).join('')}<th class="n">누계</th></tr></thead>`;
-  return head + `<div class="card"><h2>${totYear}년 매출 <span class="hint" style="display:inline">금액 천원</span></h2>
-    <div class="scroll"><table class="ws" style="min-width:${110+rows.length*112+112}px">${thead}<tbody>${sBody}</tbody></table></div>
-    <p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
-    <p class="hint" style="margin:8px 0 0">매출분석 자료(POS 순매출)입니다. 전월 대비는 하루 평균 매출을 앞 달과 비교한 값입니다.</p></div>
-  <div class="card"><h2>${totYear}년 지출 <span class="hint" style="display:inline">금액 천원 · ( ) 매출 대비</span></h2>
-    <div class="scroll"><table class="ws" style="min-width:${150+rows.length*92+100}px">${thead}<tbody>${body}</tbody></table></div>
+  const sec = t => `<tr class="tsec"><td colspan="${rows.length+2}">${t}</td></tr>`;   // 표 안 구분 줄 — 매출 / 지출
+  return head + `<div class="card"><h2>${totYear}년 매출 · 지출 <span class="hint" style="display:inline">금액 천원 · ( ) 매출 대비</span></h2>
+    <div class="scroll" style="max-height:none"><table class="ws" style="min-width:${150+rows.length*112+112}px">${thead}<tbody>${sec('매출')}${sBody}${sec('지출')}${body}</tbody></table></div>
     <p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
     ${bad.length?`<p class="out" style="margin:8px 0 0">${bad.map(r=>+r.m.slice(5,7)+'월').join('·')} 지출을 불러오지 못했습니다 (${esc(bad[0].err)}). 누계에서는 빠져 있습니다. <button class="btn g sm" id="tRetry">다시 불러오기</button></p>`:''}
-    <p class="hint" style="margin:8px 0 0">금액은 천 원 단위(천 원 아래 버림)이고, ( ) 안은 그 달 매출(누계 칸은 그 해 매출)에 대한 비율을 반올림한 값입니다. 지출은 지출분석에 저장한 금액이고, 남은 금액은 위 매출 표의 합계에서 지출 계를 뺀 값입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">금액은 천 원 단위(천 원 아래 버림)이고, ( ) 안은 그 달 매출(누계 칸은 그 해 매출)에 대한 비율을 반올림한 값입니다. 지출은 지출분석에 저장한 금액이고, 남은 금액은 매출 합계에서 지출 계를 뺀 값입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
   <div class="card"><h2>${totYear}년 월별 지출 <span class="hint" style="display:inline">금액 천원 · 항목별로 쌓은 영역</span></h2>
     <div style="position:relative;height:300px;margin-top:6px"><canvas id="tC1"></canvas></div>
     <p class="hint" style="margin:8px 0 0">월 아래 숫자는 그 달 지출 계(천원)입니다. 그 해 지출이 적은 항목부터 아래에 쌓았습니다. 위 지출 표와 같은 자료입니다.</p></div>`;
