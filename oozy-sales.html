@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.40">
+<meta name="app-version" content="2026-12-19.41">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.40';
+const APP_VERSION = '2026-12-19.41';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1428,7 +1428,7 @@ function vCost(){
     <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 금액(주휴 포함)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
     <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별 누계</span></h3>
     <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">누계금액</th><th class="n" style="width:20%">증액</th><th style="min-width:72px">메모</th></tr></thead><tbody>
-    ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k).split(' ~ ').map(x=>+x.slice(3)).join('~')}일</td>
+    ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k).split(' ~ ').map(x=>+x.slice(3)).join(' ~ ')}</td>
       <td><input type="text" class="n" inputmode="numeric" data-hq="${k}" style="padding:5px 4px;font-size:12.5px" value="${fmtIn((hq[k]||{}).amt)}" placeholder="0"></td>
       <td class="n" data-hqinc="${k}"></td>
       <td><input type="text" data-hqm="${k}" maxlength="60" value="${esc((hq[k]||{}).memo||'')}" placeholder="예: 원두 4kg"></td></tr>`).join('')}
