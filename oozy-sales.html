@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.62">
+<meta name="app-version" content="2026-12-19.63">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -395,12 +395,13 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 .hrn{position:absolute;left:0;top:1px;font-size:10.5px;font-weight:600;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .hrn small{display:block;font-size:9.5px;font-weight:400;color:var(--mute)}
 .hrc{position:absolute;top:4px;height:7px;border-radius:2px}
-.wklg{display:grid;grid-template-columns:auto auto auto auto 1fr auto;justify-content:start;gap:5px 10px;align-items:center;margin:12px 0 0;font-size:13.5px}
+.wklg{display:grid;grid-template-columns:auto auto auto auto 1fr auto;justify-content:start;gap:5px 7px;align-items:center;margin:12px 0 0;font-size:13px}
 .wklg .sw{width:12px;height:12px;border-radius:2px;box-sizing:border-box}
 .wklg .wn{font-weight:700;white-space:nowrap}
 .wklg .wp,.wklg .wd{white-space:nowrap;color:var(--ink2)}
+@media(max-width:420px){.wklg .wd small{display:block;line-height:1.1}}   /* 좁은 화면 — (전달 N일)은 아랫줄 */
 .wklg .sw.dash{width:18px;height:0;border-top:2.5px dashed #9aa0a8;border-radius:0}   /* 전달 평균 — 점선 */
-.wklg .wg{text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wklg .wg{text-align:right;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .wklg .wa{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 </head>
@@ -416,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.62';
+const APP_VERSION = '2026-12-19.63';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -817,14 +818,14 @@ function drawSales(){
     if(lg4) lg4.innerHTML = wk.slice().reverse().concat([{k:cw,col:'#2a78d6',bar:1}]).map(x=>{   // 1주부터 차례로, 이번 주(막대)는 맨 끝
         const ds = wDays(x.k), t = ds.reduce((s,d)=>s+sTotal(d),0);
         // 전달 증감 — 전달의 같은 번째 주 매출 합계와 비교 (일수 상관없이 주 합계끼리, 전달에 든 날만). 천원
-        let dl = '';
+        let dl = '', pn = null;
         if(mon!=='ALL'){ const pm = prevMonK(mon), pk = monWeeks(pm)[monWeeks(mon).indexOf(x.k)];
-          if(pk){ const pt = [0,1,2,3,4,5,6].map(j=>dayOfWeek(pk,j)).filter(d=>d.slice(0,7)===pm && SALES[d]).reduce((s,d)=>s+sTotal(d),0);
+          if(pk){ const pds = [0,1,2,3,4,5,6].map(j=>dayOfWeek(pk,j)).filter(d=>d.slice(0,7)===pm && SALES[d]), pt = pds.reduce((s,d)=>s+sTotal(d),0); pn = pds.length;
             if(pt){ const g = Math.floor(t/1000) - Math.floor(pt/1000);
               dl = `<span class="${g<0?'out':g>0?'in':''}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` } } }
         return `<span class="sw" style="${x.bar?'border:2px solid '+x.col:'background:'+x.col}"></span>`
           + `<span class="wn">${esc(relName(x.k).replace('(이번 주)',''))}</span><span class="wp">${wSpan(x.k)}</span>`
-          + `<span class="wd">(${ds.length}일)</span><span class="wa">₩ ${chun(t)}</span><span class="wg">${dl}</span>` }).join('');
+          + `<span class="wd">${ds.length}일${pn!=null?` <small style="color:var(--mute);font-size:11px">(전달 ${pn}일)</small>`:''}</span><span class="wa">₩ ${chun(t)}</span><span class="wg">${dl}</span>` }).join('');
     const wkOf = [cw].concat(wk.map(x=>x.k));
     /* 전달 요일별 하루 평균 — 회색 점선 (누계를 고르면 없음) */
     const pm = mon==='ALL' ? '' : (()=>{ const y=+mon.slice(0,4), m=+mon.slice(5,7); return m===1 ? (y-1)+'-12' : y+'-'+String(m-1).padStart(2,'0') })();
