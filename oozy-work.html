@@ -318,6 +318,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-19 : 계획수립 화면에 [📥 적용] (저장된 계획을 골라 실제 주간근무표로 불러와 예정까지 만듦), 주간근무표 버튼 이름 '📥 계획 불러와 적용'
 // 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
 // 2026-12-18 : 관리자 비밀번호 바꾸기 — /admin/pin (settings 'admin_pin' 해시. Cloudflare ADMIN_PIN 을 바꾸면 그 값으로 되돌아감)
 // 2026-12-18 : 직원 근무확인은 자기 기록만 — /week 가 직원에게는 본인 예정·근무기록·이름만 보냄
@@ -2623,16 +2624,17 @@ async function renderAdmin() {
   const pnames = PLANLIST.map(x => x.name).concat(PLAN && !PLANLIST.some(x => x.name === PLAN) ? [PLAN] : []).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
   $('#app').innerHTML = `<header class="ghd${BAKONLY ? '' : ' hastab'}"><div class="gin"><div class="ttl">${ADMPRAC ? '' : '<a class="homeln" href="./" aria-label="홈으로">🏠<span class="ht"> 홈</span></a>'}<div class="plhead"><h1>${ADMPRAC ? '계획수립' : BAKONLY ? '백업' : '관리자'}</h1></div>
       <span class="hbtn">${ADMPRAC
-      ? '<button class="sm" id="plNew">＋ 새 계획</button><button class="sm" id="plSave">저장</button><button class="sm" id="plDel">삭제</button><button class="sm pri" id="pracEnd">완료</button>'
+      ? '<button class="sm" id="plNew">＋ 새 계획</button><button class="sm" id="plSave">저장</button><button class="sm" id="plDel">삭제</button><button class="sm" id="plApply" style="background:#2e7d32;color:#fff;border-color:#2e7d32">📥 적용</button><button class="sm pri" id="pracEnd">완료</button>'
       : `<button class="sm" id="out">로그아웃</button>`}</span></div>
     ${BAKONLY ? '' : ADMPRAC ? `<nav class="gtabs">${pnames.map(n => `<button class="${n === PLAN ? 'on' : ''}" data-plan="${esc(n)}">${esc(n)}${n === PLAN && (TPL_DIRTY || PLAN_CHG) ? '*' : ''}</button>`).join('')}</nav>`
       : `<nav class="gtabs">${tabs.map(([k, n]) => `<button class="${TAB === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</nav>`}</div></header>
-    <div class="wrap">${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">직원은 <b>관리자 직원 명단</b>을 그대로 씁니다. 계획마다 <b>주간근무표</b>가 따로 저장되고 (바꾸면 자동 저장), 실제 운영에는 반영되지 않습니다. 계획을 실제로 쓰려면 근무·급여 → 주간근무표의 <b>[적용]</b>을 누르세요.</div>` : ''}<div id="body"></div></div>`;
+    <div class="wrap">${ADMPRAC ? `<div class="card" style="background:#fff3e0;font-size:13px;color:#7a4a00">직원은 <b>관리자 직원 명단</b>을 그대로 씁니다. 계획마다 <b>주간근무표</b>가 따로 저장되고 (바꾸면 자동 저장), 실제 운영에는 반영되지 않습니다. 계획을 실제 주간근무표로 쓰려면 위 <b>[📥 적용]</b>을 누르세요.</div>` : ''}<div id="body"></div></div>`;
   if (BAKONLY && EMBED) { const t = document.querySelector('#app .ghd'); if (t) t.remove(); }   // 자료 화면 안: 위 제목·홈 줄 없이
   if ($('#out')) $('#out').onclick = logout;
   if ($('#pracEnd')) $('#pracEnd').onclick = endAdminPractice;
   if ($('#plSave')) $('#plSave').onclick = async () => { PLAN_CHG = true; if (await flushPlan()) toast(`「${PLAN}」 계획을 저장했습니다`); };
   if ($('#plDel')) $('#plDel').onclick = planDelete;
+  if ($('#plApply')) $('#plApply').onclick = applyPlan;              // 계획수립 화면에서 바로 실제 주간근무표로 불러와 적용
   if ($('#plNew')) $('#plNew').onclick = planNew;
   document.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => switchPlan(b.dataset.plan));
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
@@ -2779,8 +2781,8 @@ async function tabTpl() {
         <b style="font-size:16px">주간 근무표</b>
         ${ADMPRAC ? `<span class="muted" id="tStat">${TPL_DIRTY || PLAN_CHG ? (planCopies()[PLAN] ? '앱에 저장됨 · 서버에 올리는 중' : '<b style="color:var(--bad)">저장 안 됨</b>') : '저장됨'}</span>` : '<span class="muted">지금 쓰는 근무표</span>'}
         <span style="flex:1"></span>
-        <span class="tplmenu">${ADMPRAC ? '' : '<button class="sm" id="tPlan">🗓 계획</button><button class="sm" id="tPSave">💾 계획 저장</button><button class="sm pri" id="tApply">적용</button>'}</span></div>
-      ${ADMPRAC ? '' : '<div class="muted" style="font-size:12.5px;margin:6px 0 0">근무표를 바꾸려면 <b>[계획]</b>에서 실제에 영향 없이 짜 보고 <b>[계획 저장]</b> 후 <b>[적용]</b>하세요. 이 화면은 보기만 합니다.</div>'}
+        <span class="tplmenu">${ADMPRAC ? '' : '<button class="sm" id="tPlan">🗓 계획</button><button class="sm" id="tPSave">💾 계획 저장</button><button class="sm pri" id="tApply">📥 계획 불러와 적용</button>'}</span></div>
+      ${ADMPRAC ? '' : '<div class="muted" style="font-size:12.5px;margin:6px 0 0">근무표를 바꾸려면 <b>[계획]</b>에서 실제에 영향 없이 짜 보고, <b>[📥 계획 불러와 적용]</b>에서 저장된 계획을 골라 주간근무표로 불러오세요. 이 화면은 보기만 합니다.</div>'}
       <div class="muted hs" style="font-size:12px;margin:6px 0 0${ADMPRAC ? '' : ';display:none'}">30분 위치:<button data-s="F">앞 30분</button><button data-s="B">뒤 30분</button><br>
         <span id="hsHint"></span></div>
       <div class="pal" id="pal"${ADMPRAC ? '' : ' style="display:none"'}>
@@ -2979,7 +2981,7 @@ async function applyPlan() {
   if (!list.length) return toast('저장된 계획이 없습니다. [계획]에서 근무표를 짜고 [계획 저장]을 누르세요', 4000);
   const pre = ADMPRAC ? PLAN : (list[0] || {}).name;
   const v = await modal(`<h3>계획 적용</h3>
-    <label>적용할 계획</label><select id="apP">${list.map(x => `<option value="${esc(x.name)}"${x.name === pre ? ' selected' : ''}>${esc(x.name)} · 저장 ${mdw(x.at)} ${hhmm(x.at)}</option>`).join('')}</select>
+    <label>불러올 계획</label><select id="apP">${list.map(x => `<option value="${esc(x.name)}"${x.name === pre ? ' selected' : ''}>${esc(x.name)} · 저장 ${mdw(x.at)} ${hhmm(x.at)}</option>`).join('')}</select>
     <label>시작 주 (그 주 월요일부터)</label><input type="date" id="aD" value="${ymd(monday(Date.now()))}">
     <label>기간</label><select id="aW"><option value="1">1주</option><option value="2">2주</option><option value="4" selected>4주</option><option value="8">8주</option></select>
     <div class="warnlist">고른 계획의 주간근무표가 <b>실제 근무표</b>가 되고, 선택한 주의 <b>기존 예정 스케줄은 모두 지워진 뒤</b> 근무표대로 다시 만들어집니다.<br><span class="muted">실제 출퇴근 기록·급여·직원 정보는 바뀌지 않습니다. 계획에만 있는 연습 직원의 칸은 빠집니다.</span></div>`,
