@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.15">
+<meta name="app-version" content="2026-12-19.16">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -398,7 +398,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.15';
+const APP_VERSION = '2026-12-19.16';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1370,12 +1370,7 @@ function vCost(){
     <td><button class="btn g sm" id="${id}Auto" title="자동 값으로 되돌리기" style="${auto?'visibility:hidden':''}">자동</button></td></tr>` };
   const pay = COST.pay || { total:0, staff:[] };
   return head + `
-  <div class="card"><h2>${mlab} 매출 <span class="hint" style="display:inline">매출분석 자료에서 자동</span></h2>
-    <table><thead><tr><th class="c">영업일</th><th class="n">순매출 계</th></tr></thead><tbody>
-    <tr class="tot"><td class="c">${sdays}일</td><td class="n" id="cSales" data-v="${stot}">₩ ${won(stot)}${sw.some(x=>x.part)?' *':''}</td></tr></tbody></table>
-    ${sw.some(x=>x.part)?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제는 조금 더 큼)</p>':''}
-    ${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}</div>
-
+  <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
   <div class="card"><h2>${mlab} 지출</h2>
     <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 금액(주휴 포함)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
     <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별</span></h3>
@@ -1420,7 +1415,7 @@ function costCollect(){
 }
 function costCalc(){
   if(!document.getElementById('cCost')) return;
-  const d = costCollect(), sales = +document.getElementById('cSales').dataset.v, pay = +document.getElementById('cPay').dataset.v;
+  const sEl = document.getElementById('cSales'), d = costCollect(), sales = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
   const hqT = Object.values(d.hq).reduce((a,x)=>a+x.amt,0), exT = d.extra.reduce((a,x)=>a+x.amt,0);
   const vi = document.getElementById('cVat'), vat = vi.dataset.auto ? Math.round(sales*VAT_RATE) : d.vat;
   if(vi.dataset.auto && document.activeElement!==vi) vi.value = fmtIn(vat);
@@ -1432,11 +1427,11 @@ function costCalc(){
   const pc = v => sales ? ' ('+(v/sales*100).toFixed(1)+'%)' : '';
   const rows = [['본사 주문',hqT],['급여',pay],['월세',d.rent],['부가가치세',vat],['전기세',d.elec],['수도세',d.water]].concat(d.extra.filter(x=>x.name||x.amt).map(x=>[x.name||'(이름 없음)',x.amt]));
   document.getElementById('cSum').innerHTML = `<table><tbody>
-    <tr><td><b>매출 계</b></td><td class="n"><b class="in">${won(sales)}원</b></td></tr>
+    <tr><td><b>매출 계</b><span style="float:right;color:var(--ink2)">${sdays}일</span></td><td class="n"><span style="float:left;color:var(--ink2)">₩</span><b class="in">${won(sales)}</b>${spart?' *':''}</td></tr>
     ${rows.map(r=>`<tr><td style="padding-left:18px">${esc(r[0])}</td><td class="n">${won(r[1])}원<span class="hint" style="margin:0">${pc(r[1])}</span></td></tr>`).join('')}
     <tr class="sub"><td><b>지출 계</b></td><td class="n"><b class="out">${won(cost)}원</b><span class="hint" style="margin:0">${pc(cost)}</span></td></tr>
     <tr class="tot"><td>남은 금액 (매출 − 지출)</td><td class="n ${left<0?'out':'in'}">${left<0?'−':''}${won(Math.abs(left))}원<span class="hint" style="margin:0">${pc(left)}</span></td></tr>
-  </tbody></table><p class="hint" style="margin:8px 0 0">( ) 안은 매출 대비 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
+  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. ( ) 안은 매출 대비 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
   const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
 }
 async function costLoad(){
