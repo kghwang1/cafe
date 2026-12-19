@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.67">
+<meta name="app-version" content="2026-12-19.68">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.67';
+const APP_VERSION = '2026-12-19.68';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -878,14 +878,15 @@ function drawSales(){
 const HR_Y_MAX = HOUR_Y_MAX;                              // 인적분석 1번 요일 평균 그래프 세로축 고정 (천원)
 /* 2번 직원별 매출 그래프 색 — 이름별로 따로 정함 (없으면 근무관리 직원 색) */
 const HR_STAFF_STYLE = {
-  '윤서영': { bg:'#7e57c2', bd:'#7e57c2' },                 // 보라색
-  '윤성영': { bg:'#7e57c2', bd:'#7e57c2' },                 // 보라색 (이름을 이렇게 적어 둔 경우)
-  '신혜라': { bg:'#e53935', bd:'#e53935' },
+  '윤서영': { bg:'#e53935', bd:'#e53935' },                 // 보라색
+  '윤성영': { bg:'#e53935', bd:'#e53935' },                 // 보라색 (이름을 이렇게 적어 둔 경우)
+  '신혜라': { bg:'#7e57c2', bd:'#7e57c2' },
   '천유화': { bg:'#f2c230', bd:'#f2c230' },                 // 노랑색
   '이니나': { bg:'#9e9e9e', bd:'#9e9e9e' },                 // 회색
   '이서연': { bg:'#1baf7a', bd:'#1baf7a' }                  // 초록색
 };
-const hrSt = o => HR_STAFF_STYLE[String(o.name||'').trim()] || { bg:o.color, bd:o.color };
+const hrDot = o => { const st = hrSt(o); return `<span style="display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;background:${st.bg};border:2px solid ${st.bd};margin-right:6px"></span>` };   // 인적분석 어디서나 같은 직원 색
+const hrSt = o => HR_STAFF_STYLE[String(o.name||'').trim()] || { bg:o.color||'#9aa0a8', bd:o.color||'#9aa0a8' };
 let hrMon = '', hrSel = null, HR = null, hrBusy = false, hrCharts = [];
 const hrDays = () => sDays().filter(d=>d.slice(0,7)===hrMon);
 function hrMonths(){ const ms = sMonths(); if(ms.indexOf(hrMon)<0) hrMon = ms[ms.length-1]||''; return ms }
@@ -976,7 +977,7 @@ function hrPayCard(ml){
   const ratio = (p, sv) => sv ? Math.round(p/sv*100)+'%' : '-';
   const tS = list.reduce((a,x)=>a+(salesOf[x.id]||0),0);
   return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간/주당근무</th><th class="n">급여</th><th class="n">매출 대비</th></tr></thead><tbody>
-    ${list.map(x=>`<tr><td class="nw">${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}/${perWk(x)}</td><td class="n"><b>₩ ${won(amt(x))}</b></td><td class="n">${ratio(amt(x), salesOf[x.id])}</td></tr>`).join('')}
+    ${list.map(x=>`<tr><td class="nw">${hrDot(x)}${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}/${perWk(x)}</td><td class="n"><b>₩ ${won(amt(x))}</b></td><td class="n">${ratio(amt(x), salesOf[x.id])}</td></tr>`).join('')}
     <tr class="sub"><td>합계</td><td class="n">${tD}</td><td class="n">${hrs(tM)}</td><td class="n">₩ ${won(tP)}</td><td class="n">${ratio(tP, tS)}</td></tr></tbody></table>
     <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 근로시간을 실제로 일한 주 수(월요일 시작)로 나눈 값입니다. 급여는 공제 전 금액(기본급·추가근무·주휴수당 포함)입니다. 매출 대비는 급여를 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
 }
@@ -1034,7 +1035,7 @@ function hrDraw(){
     : rows.map(r=>`<div class="hrr">
       <span class="hrn" style="width:${area.left-4}px" title="${esc(r.name)}">${esc(r.name)}</span>
       ${r.frac.map((f,i)=> f>0 ? `<span class="hrc" title="${esc(r.name)} ${SALES_HOURS[i]}시 ${hrSel.wd!=null?Math.round(f*100)+'%':Math.round(f*60)+'분'}"
-        style="left:${area.left+i*cw+1}px;width:${Math.max(2,cw-2)}px;background:${r.color};opacity:${(0.25+0.75*Math.min(1,f)).toFixed(2)}"></span>` : '').join('')}</div>`).join('');
+        style="left:${area.left+i*cw+1}px;width:${Math.max(2,cw-2)}px;background:${hrSt(r).bg};opacity:${(0.25+0.75*Math.min(1,f)).toFixed(2)}"></span>` : '').join('')}</div>`).join('');
   /* 2번 — 직원별 매출 (요일별 합계) */
   const tb = document.getElementById('hrTb');
   if(!ok){ tb.innerHTML = ''; return }
