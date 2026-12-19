@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.39">
+<meta name="app-version" content="2026-12-19.40">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.39';
+const APP_VERSION = '2026-12-19.40';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1397,6 +1397,8 @@ const wkRange = (mon, wk) => {                  // 이달 안쪽만: 11/01 ~ 11/
   let a = wk, z = dayOfWeek(wk,6); if(a.slice(0,7)<mon) a = mon+'-01'; if(z.slice(0,7)>mon) { const [y,m]=mon.split('-').map(Number); z = mon+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'); }
   return a.slice(5,7)+'/'+a.slice(8,10)+' ~ '+z.slice(5,7)+'/'+z.slice(8,10);
 };
+/* 본사 주문 — 주마다 '그 주까지의 누계 금액'을 적는다. 그 달 주문 총액 = 마지막으로 적은 주의 누계 금액 */
+const hqLast = hq => { let v = 0; Object.keys(hq||{}).sort().forEach(k=>{ const a = +(hq[k]||{}).amt||0; if(a) v = a }); return v };
 const RENT_DEF = 1100000, VAT_RATE = 0.1;      // 월세 기본값, 부가가치세 = 매출의 10%
 const numIn = v => { const n = Math.round(+String(v||'').replace(/[^\d]/g,'')); return n>0 ? n : 0 };
 const fmtIn = n => n ? won(n) : '';
@@ -1424,12 +1426,14 @@ function vCost(){
   <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
   <div class="card"><h2>${mlab} 지출</h2>
     <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 금액(주휴 포함)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
-    <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별</span></h3>
-    <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">금액(원)</th><th style="width:30%">메모</th></tr></thead><tbody>
-    ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k)}</td>
-      <td><input type="text" class="n" inputmode="numeric" data-hq="${k}" value="${fmtIn((hq[k]||{}).amt)}" placeholder="0"></td>
+    <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별 누계</span></h3>
+    <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">누계금액</th><th class="n" style="width:20%">증액</th><th style="min-width:72px">메모</th></tr></thead><tbody>
+    ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k).split(' ~ ').map(x=>+x.slice(3)).join('~')}일</td>
+      <td><input type="text" class="n" inputmode="numeric" data-hq="${k}" style="padding:5px 4px;font-size:12.5px" value="${fmtIn((hq[k]||{}).amt)}" placeholder="0"></td>
+      <td class="n" data-hqinc="${k}"></td>
       <td><input type="text" data-hqm="${k}" maxlength="60" value="${esc((hq[k]||{}).memo||'')}" placeholder="예: 원두 4kg"></td></tr>`).join('')}
-    <tr class="sub"><td colspan="2">본사 주문 계</td><td class="n" id="cHqT"></td><td></td></tr></tbody></table>
+    <tr class="sub"><td colspan="2">본사 주문 계</td><td class="n" id="cHqT"></td><td></td><td></td></tr></tbody></table>
+    <p class="hint" style="margin:6px 0 0">주마다 그 주까지의 <b>누계 금액</b>을 적으세요. 마지막으로 적은 주의 누계금액이 그 달 주문 총액이 되고, 증액은 전 주보다 늘어난 금액으로 자동 계산됩니다.</p>
 
     <h3 style="font-size:14px;margin:18px 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
@@ -1467,7 +1471,11 @@ function costCollect(){
 function costCalc(){
   if(!document.getElementById('cCost')) return;
   const sEl = document.getElementById('cSales'), d = costCollect(), sales = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
-  const hqT = Object.values(d.hq).reduce((a,x)=>a+x.amt,0), exT = d.extra.reduce((a,x)=>a+x.amt,0);
+  const hqT = hqLast(d.hq), exT = d.extra.reduce((a,x)=>a+x.amt,0);   // 본사 주문 = 마지막으로 적은 주의 누계금액
+  let prevHq = 0;                                                     // 증액 = 그 주 누계금액 − 앞에서 마지막으로 적은 누계금액
+  document.querySelectorAll('[data-hqinc]').forEach(td=>{ const a = numIn((document.querySelector(`[data-hq="${td.dataset.hqinc}"]`)||{}).value);
+    if(!a){ td.textContent = ''; return }
+    const inc = a - prevHq; td.textContent = (inc<0?'−':'')+won(Math.abs(inc)); td.className = 'n'+(inc<0?' out':''); prevHq = a });
   const vi = document.getElementById('cVat'), vat = vi.dataset.auto ? Math.round(sales*VAT_RATE) : d.vat;
   if(vi.dataset.auto && document.activeElement!==vi) vi.value = fmtIn(vat);
   const uv = id => { const i = document.getElementById(id); return i.dataset.auto ? +i.dataset.av||0 : numIn(i.value) };
@@ -1530,7 +1538,7 @@ const totMonths = y => costMonths().filter(m=>m.slice(0,4)===y).sort();
 function totCalc(r){
   const sales = sDays().filter(d=>d.slice(0,7)===r.m).reduce((a,d)=>a+sTotal(d),0);
   if(r.err) return { m:r.m, sales, err:r.err };
-  const d = r.data || {}, hq = Object.values(d.hq||{}).reduce((a,x)=>a+(x.amt||0),0), pay = (r.pay&&r.pay.total)||0;
+  const d = r.data || {}, hq = hqLast(d.hq), pay = (r.pay&&r.pay.total)||0;   // 본사 주문 = 마지막 주 누계금액
   const rent = d.rent==null ? RENT_DEF : d.rent, vat = d.vat==null ? Math.round(sales*VAT_RATE) : d.vat;
   const extra = {}; (d.extra||[]).forEach(x=>{ const n = (x.name||'').trim() || '(이름 없음)'; extra[n] = (extra[n]||0) + (x.amt||0) });
   const ua = utilAuto(r.m), exT = Object.values(extra).reduce((a,b)=>a+b,0), elec = d.elec||ua.elec, water = d.water||ua.water;
