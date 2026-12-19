@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-20.1">
+<meta name="app-version" content="2026-12-20.2">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-20.1';
+const APP_VERSION = '2026-12-20.2';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -971,7 +971,7 @@ function hrPayCard(ml){
   // 주당근무 = 근로시간 ÷ 실제 일한 주 수 (월요일 시작 주, 그 달 안에서 하루라도 일한 주만 셈) — 예: 1·2·4주에 6시간 → 2, 1·4주에 6시간 → 3
   const wkN = x => new Set((x.shifts||[]).map(f=>monOf(isoOf(new Date(+f.start))))).size;
   const perWk = x => { const n = wkN(x); return n ? hrs((x.paid||0)/n) : '-' };
-  const amt = x => x.payTotal!=null ? x.payTotal : (x.pay||0);
+  const amt = x => (x.payTotal!=null ? x.payTotal : (x.pay||0)) - (x.dedTotal||0);   // 실지급액 = 지급 계 − 보험료 공제 (공제 없는 달은 지급 계 그대로)
   const tD = list.reduce((a,x)=>a+(x.days||0),0), tM = list.reduce((a,x)=>a+(x.paid||0),0), tP = list.reduce((a,x)=>a+amt(x),0);
   const sh = hrShare(hrDays()), salesOf = {}; sh.list.forEach(o=>salesOf[o.id]=o.tot);              // 매출 대비 = 급여 ÷ 그 직원 매출 (2번 직원별 매출)
   const ratio = (p, sv) => sv ? Math.round(p/sv*100)+'%' : '-';
@@ -979,7 +979,7 @@ function hrPayCard(ml){
   return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간/주당근무</th><th class="n">급여</th><th class="n">매출 대비</th></tr></thead><tbody>
     ${list.map(x=>`<tr><td class="nw">${hrDot(x)}${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}/${perWk(x)}</td><td class="n"><b>₩ ${won(amt(x))}</b></td><td class="n">${ratio(amt(x), salesOf[x.id])}</td></tr>`).join('')}
     <tr class="sub"><td>합계</td><td class="n">${tD}</td><td class="n">${hrs(tM)}</td><td class="n">₩ ${won(tP)}</td><td class="n">${ratio(tP, tS)}</td></tr></tbody></table>
-    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 근로시간을 실제로 일한 주 수(월요일 시작)로 나눈 값입니다. 급여는 공제 전 금액(기본급·추가근무·주휴수당 포함)입니다. 매출 대비는 급여를 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 근로시간을 실제로 일한 주 수(월요일 시작)로 나눈 값입니다. 급여는 <b>실지급액</b>(기본급·추가근무·주휴수당을 더한 뒤 보험료 공제를 뺀 금액, 근무·급여 명세서의 실지급액과 같음)입니다. 매출 대비는 급여를 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
 }
 function hrCal(days){
   const box = document.getElementById('hrCal'); if(!box) return;
@@ -1484,7 +1484,7 @@ function vCost(){
   return head + `
   <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
   <div class="card"><h2>${mlab} 지출</h2>
-    <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 금액(주휴 포함)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
+    <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 <b>실지급액</b>(주휴 포함, 보험료 공제를 뺀 금액)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
     <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별 누계</span></h3>
     <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">누계금액</th><th class="n" style="width:20%">증액</th><th style="min-width:72px">메모</th></tr></thead><tbody>
     ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k).split(' ~ ').map(x=>+x.slice(3)).join(' ~ ')}</td>
@@ -1496,7 +1496,7 @@ function vCost(){
 
     <h3 style="font-size:14px;margin:18px 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
-    <tr class="sub"><td>급여 계</td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
+    <tr class="sub"><td>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
 
     <h3 style="font-size:14px;margin:18px 0 6px">공과금 · 기타 <span class="hint" style="display:inline">( ) 전달 대비</span></h3>
     <table class="cmin"><tbody>
