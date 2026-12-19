@@ -318,9 +318,7 @@ body.practice{background:#fff4e0}
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
-// 2026-12-19 : 계획수립 — [적용] 단추 뺌, [완료] → [근무표] (계획 저장 뒤 실제 관리자 주간근무표로)
-// 2026-12-19 : 주간근무표 [📂 불러오기] 계획을 골라 근무표에 덮어씀 · [적용] 지금 근무표를 실제로 저장하고 예정 스케줄 만듦
-// 2026-12-19 : 계획수립 화면에 [📥 적용] (저장된 계획을 골라 실제 주간근무표로 불러와 예정까지 만듦), 주간근무표 버튼 이름 '📥 계획 불러와 적용'
+// 2026-12-20 : 공제(보험료) 기본 자동 계산 — 12월분부터 직원별로 저장한 공제가 없으면 월 지급액으로 어림값을 계산해 씀(dedAuto). 저장하면 그 값, 모두 비워 저장하면 다시 자동
 // 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
 // 2026-12-18 : 관리자 비밀번호 바꾸기 — /admin/pin (settings 'admin_pin' 해시. Cloudflare ADMIN_PIN 을 바꾸면 그 값으로 되돌아감)
 // 2026-12-18 : 직원 근무확인은 자기 기록만 — /week 가 직원에게는 본인 예정·근무기록·이름만 보냄
@@ -669,8 +667,13 @@ async function computePay(env, month, onlyId) {
   const nowT = Date.now(), otW = await otWageOf(env), eduRaw = await rawSet(env, 'edu_wage'), evtRaw = await rawSet(env, 'evt_wage'), WT = await wtypesOf(env);
   const DED_KEYS = ['pension', 'health', 'employ', 'accident'];                       // 공제 항목: 국민연금 · 건강보험(장기요양 포함) · 고용보험 · 산재보험
   const dedRows = (await env.DB.prepare('SELECT k, v FROM settings WHERE k LIKE ?').bind('ded:' + y + '-' + String(mo).padStart(2, '0') + ':%').all()).results;
-  const dedOf = sid => { const r = dedRows.find(x => x.k === 'ded:' + y + '-' + String(mo).padStart(2, '0') + ':' + sid); let d = {}; try { d = r ? JSON.parse(r.v) : {}; } catch (e) { }
+  const dedOf = sid => { const r = dedRows.find(x => x.k === 'ded:' + y + '-' + String(mo).padStart(2, '0') + ':' + sid); if (!r) return null;   // 저장한 공제가 없으면 null (→ 자동 계산)
+    let d = {}; try { d = JSON.parse(r.v) || {}; } catch (e) { }
     const o = {}; DED_KEYS.forEach(k => { o[k] = d[k] != null && Number.isFinite(+d[k]) ? Math.max(0, Math.round(+d[k])) : null; }); return o; };
+  // 보험료 자동 계산 (2026년 근로자 부담 어림값, 월 지급액 기준) — 앱(oozy-work.html)의 INS_RATE·insAuto 와 같게. 건강보험 칸에 장기요양 합침, 산재는 근로자 부담 없음(0)
+  const INS_RATE = { pension: 0.0475, health: 0.03595, ltc: 0.004724, employ: 0.009 };
+  const insAuto = base => { const t = n => Math.floor(n / 10) * 10; return { pension: t(Math.floor(base / 1000) * 1000 * INS_RATE.pension), health: t(base * INS_RATE.health) + t(base * INS_RATE.ltc), employ: t(base * INS_RATE.employ), accident: 0 }; };
+  const DED_AUTO_FROM = '2026-12', ymNow = y + '-' + String(mo).padStart(2, '0');   // 공제 양식이 생긴 달부터 저장한 값이 없으면 자동 계산 값을 씀
   const contracts = (await env.DB.prepare('SELECT * FROM contract' + (onlyId ? ' WHERE staff_id=' + (+onlyId) : '') + ' ORDER BY month').all()).results;
   const contractAt = (sid, ym) => { let c = null; contracts.forEach(r => { if (r.staff_id === sid && r.month <= ym) c = r; }); return c; };
   const out = staff.map(s => {
@@ -723,8 +726,10 @@ async function computePay(env, month, onlyId) {
     const days = new Set(shifts.map(x => dayStart(x.start))).size;
     const overWeeks = Object.entries(weeks).filter(([, v]) => v >= WEEK_LIMIT_MIN).map(([w, v]) => ({ week: +w, minutes: v }));
     const pc = pending.find(x => x.staff_id === s.id);
-    const ded = dedOf(s.id), dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
-    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
+    const saved = dedOf(s.id), dedAuto = !saved && ymNow >= DED_AUTO_FROM;
+    const ded = saved || (dedAuto ? insAuto(basePay + otPay + eduPay + evtPay + custPay + juhu) : { pension: null, health: null, employ: null, accident: null });
+    const dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
+    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, dedAuto, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
   }).filter(x => onlyId || x.shifts.length || x.unconfShifts.length || x.unresolved || x.active || x.juhu);
   return { month: `${y}-${String(mo).padStart(2, '0')}`, staff: out };
 }
@@ -742,7 +747,7 @@ async function payFixed(env, month, onlyId) {
   const out = r.staff.map(live => {
     const c = snaps[live.id]; if (!c) return live;
     const same = c.d.payTotal != null ? live.payTotal : live.pay;
-    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, unconfShifts: live.unconfShifts, unconfN: live.unconfN, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
+    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, liveDedAuto: live.dedAuto, unconfShifts: live.unconfShifts, unconfN: live.unconfN, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
   });
   Object.keys(snaps).forEach(sid => { if (!out.some(x => x.id === +sid)) out.push(Object.assign({}, snaps[sid].d, { id: +sid, confirmedAt: snaps[sid].at, fixed: true, changed: false })); });   // 확정 뒤 기록이 지워져 계산 대상에서 빠진 직원도 확정본은 보여 줌
   r.staff = out;
@@ -3390,11 +3395,12 @@ async function tabPay() {
       <tr class="calc">${payItems(s).map(x => `<td>${x.min ? `${hrsTxt(x.min)}<br>× ${won(x.w)}` : '-'}</td>`).join('')}<td>${(n => n ? n + '주' : '-')((s.juhuWeeks || []).filter(w => w.ok).length)}</td><td>합계</td></tr>
       <tr>${payItems(s).map(x => `<td>${x.amt ? won(x.amt) : '0원'}</td>`).join('')}<td>${won(s.juhu || 0)}${juhuWhy(s)}</td><td><b>${won(totOf(s))}</b></td></tr></table>
       ${(s.juhuWeeks || []).length ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.6"><b>주휴수당</b><br>${juhuTxt(s).join('<br>')}</div>` : ''}
-      ${NEWM ? (() => { const dv = s.liveDed || s.ded || {}, lt = s.liveTotal != null ? s.liveTotal : totOf(s), ld = s.liveDedTotal != null ? s.liveDedTotal : (s.dedTotal || 0);
-        return `<div class="dedbox" data-dedbox="${s.id}"><b>공제 (보험료)</b> <span class="muted" style="font-size:12px">${PAY.month}분 · 명세서 세부내역의 공제에 들어갑니다</span>
+      ${NEWM ? (() => { const lt = s.liveTotal != null ? s.liveTotal : totOf(s), da = s.liveDed ? s.liveDedAuto : s.dedAuto, old = s.ded && s.dedAuto === undefined && s.liveDedAuto === undefined;   // old: 서버가 아직 자동 계산 전 버전
+        const dv = old && !Object.values(s.liveDed || s.ded || {}).some(v => v != null) ? insAuto(lt) : (s.liveDed || s.ded || {}), ld = DED_KEYS.reduce((a, k) => a + (+dv[k] || 0), 0);
+        return `<div class="dedbox" data-dedbox="${s.id}"><b>공제 (보험료)</b> <span class="badge ${da || old ? 'ok' : 'warn'}" data-dstate="${s.id}">${old ? '자동 계산 · 저장해야 명세서에 반영' : da ? '자동 계산' : '직접 입력'}</span> <span class="muted" style="font-size:12px">${PAY.month}분 · 명세서 세부내역의 공제에 들어갑니다</span>
         <div class="dedgrid">${DEDUCT_NAMES.map((n, i) => `<div><label>${n}${i === 1 ? ' <span class="muted">(장기요양 포함)</span>' : ''}</label><input type="number" inputmode="numeric" min="0" step="10" data-dk="${DED_KEYS[i]}" placeholder="0" value="${dv[DED_KEYS[i]] != null ? dv[DED_KEYS[i]] : ''}"></div>`).join('')}</div>
-        <div class="dedbtn"><button class="sm" data-dauto="${s.id}">자동 계산</button><button class="sm pri" data-dsave="${s.id}">공제 저장</button><span class="muted" style="font-size:12px" data-dsum="${s.id}">공제 ${won(ld)} · 실지급액 ${won(lt - ld)}</span></div>
-        <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.6">자동 계산은 4칸이 모두 비어 있을 때만 됩니다 (월 지급액 ${won(lt)} 기준 2026년 요율 어림값, 입력한 값은 덮어쓰지 않음). 실제 고지서 금액과 다르면 고쳐서 저장하세요. 산재보험은 근로자 부담이 없어 0원입니다.${s.confirmedAt ? '<br>확정한 달은 저장 뒤 <b>다시 확정</b>을 눌러야 명세서에 반영됩니다.' : ''}</div></div>`; })() : ''}
+        <div class="dedbtn"><button class="sm" data-dauto="${s.id}">다시 자동 계산</button><button class="sm pri" data-dsave="${s.id}">공제 저장</button><span class="muted" style="font-size:12px" data-dsum="${s.id}">공제 ${won(ld)} · 실지급액 ${won(lt - ld)}</span></div>
+        <div class="muted" style="font-size:12px;margin-top:4px;line-height:1.6">처음에는 <b>자동 계산</b> 값이 들어갑니다 (월 지급액 ${won(lt)} 기준 2026년 요율 어림값, 근무가 늘면 함께 바뀜). 실제 고지서 금액과 다르면 고쳐서 <b>공제 저장</b>하세요 (0원으로 저장하면 그 보험은 빼고 계산). <b>다시 자동 계산</b>을 누르면 저장한 값을 지우고 자동 계산으로 돌아갑니다. 산재보험은 근로자 부담이 없어 0원입니다.${s.confirmedAt ? '<br>확정한 달은 저장 뒤 <b>다시 확정</b>을 눌러야 명세서에 반영됩니다.' : ''}</div></div>`; })() : ''}
       ${s.unresolved ? `<div class="warnlist" style="background:#fde3e3">⚠ 퇴근누락/근무중 기록 ${s.unresolved}건이 계산에서 빠졌습니다. 기록 탭에서 정리하세요.</div>` : ''}
       ${s.unconfN ? `<div class="warnlist" style="background:#fff8e1">미확인 근무 ${s.unconfN}건은 급여에 들어가지 않았습니다. 확인/수정에서 시간을 확인하고 체크하세요. (근무내역에서 '미확인'으로 보입니다)</div>` : ''}
       <div style="margin-top:10px"><button class="sm" data-wl="${s.id}">📋 근무내역</button></div>
@@ -3446,14 +3452,15 @@ async function tabPay() {
     const sid = +box.dataset.dedbox, s = PAY.staff.find(x => x.id === sid), ins = [...box.querySelectorAll('[data-dk]')], au = box.querySelector('[data-dauto]');
     const lt = s.liveTotal != null ? s.liveTotal : totOf(s);
     const sync = () => {
-      au.disabled = ins.some(i => i.value.trim() !== '');                    // 입력값이 하나라도 있으면 자동 계산 안 됨
       const tot = ins.reduce((a, i) => a + (+i.value || 0), 0);
       box.querySelector('[data-dsum]').textContent = `공제 ${won(tot)} · 실지급액 ${won(lt - tot)}`;
     };
     ins.forEach(i => i.oninput = sync); sync();
-    au.onclick = () => {
-      if (ins.some(i => i.value.trim() !== '')) return toast('입력된 값이 있으면 자동 계산하지 않습니다. 모두 지우면 계산할 수 있습니다');
-      const a = insAuto(lt); ins.forEach(i => { i.value = a[i.dataset.dk]; }); sync(); toast('어림값을 채웠습니다. 확인하고 [공제 저장]을 누르세요');
+    ins.forEach(i => i.addEventListener('input', () => { const t = box.querySelector('[data-dstate]'); if (t) { t.textContent = '고치는 중 · 저장 필요'; t.className = 'badge warn'; } }));
+    au.onclick = async () => {                                             // 저장한 공제를 지우고 자동 계산으로 되돌림 (서버가 월 지급액으로 다시 계산)
+      const a = insAuto(lt); ins.forEach(i => { i.value = a[i.dataset.dk]; }); sync();
+      const ded = {}; DED_KEYS.forEach(k => ded[k] = null);
+      if (await run(() => api('/admin/deduct', { month: PAY.month, staff_id: sid, ded }))) { toast('자동 계산 값으로 바꿨습니다'); tabPay(); }
     };
     box.querySelector('[data-dsave]').onclick = async () => {
       const ded = {}; for (const i of ins) { const v = i.value.trim(); if (v !== '' && !(+v >= 0)) return toast('공제 금액을 확인하세요'); ded[i.dataset.dk] = v === '' ? null : Math.round(+v); }

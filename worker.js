@@ -17,6 +17,7 @@
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-20 : 공제(보험료) 기본 자동 계산 — 12월분부터 직원별로 저장한 공제가 없으면 월 지급액으로 어림값을 계산해 씀(dedAuto). 저장하면 그 값, 모두 비워 저장하면 다시 자동
 // 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
 // 2026-12-18 : 관리자 비밀번호 바꾸기 — /admin/pin (settings 'admin_pin' 해시. Cloudflare ADMIN_PIN 을 바꾸면 그 값으로 되돌아감)
 // 2026-12-18 : 직원 근무확인은 자기 기록만 — /week 가 직원에게는 본인 예정·근무기록·이름만 보냄
@@ -365,8 +366,13 @@ async function computePay(env, month, onlyId) {
   const nowT = Date.now(), otW = await otWageOf(env), eduRaw = await rawSet(env, 'edu_wage'), evtRaw = await rawSet(env, 'evt_wage'), WT = await wtypesOf(env);
   const DED_KEYS = ['pension', 'health', 'employ', 'accident'];                       // 공제 항목: 국민연금 · 건강보험(장기요양 포함) · 고용보험 · 산재보험
   const dedRows = (await env.DB.prepare('SELECT k, v FROM settings WHERE k LIKE ?').bind('ded:' + y + '-' + String(mo).padStart(2, '0') + ':%').all()).results;
-  const dedOf = sid => { const r = dedRows.find(x => x.k === 'ded:' + y + '-' + String(mo).padStart(2, '0') + ':' + sid); let d = {}; try { d = r ? JSON.parse(r.v) : {}; } catch (e) { }
+  const dedOf = sid => { const r = dedRows.find(x => x.k === 'ded:' + y + '-' + String(mo).padStart(2, '0') + ':' + sid); if (!r) return null;   // 저장한 공제가 없으면 null (→ 자동 계산)
+    let d = {}; try { d = JSON.parse(r.v) || {}; } catch (e) { }
     const o = {}; DED_KEYS.forEach(k => { o[k] = d[k] != null && Number.isFinite(+d[k]) ? Math.max(0, Math.round(+d[k])) : null; }); return o; };
+  // 보험료 자동 계산 (2026년 근로자 부담 어림값, 월 지급액 기준) — 앱(oozy-work.html)의 INS_RATE·insAuto 와 같게. 건강보험 칸에 장기요양 합침, 산재는 근로자 부담 없음(0)
+  const INS_RATE = { pension: 0.0475, health: 0.03595, ltc: 0.004724, employ: 0.009 };
+  const insAuto = base => { const t = n => Math.floor(n / 10) * 10; return { pension: t(Math.floor(base / 1000) * 1000 * INS_RATE.pension), health: t(base * INS_RATE.health) + t(base * INS_RATE.ltc), employ: t(base * INS_RATE.employ), accident: 0 }; };
+  const DED_AUTO_FROM = '2026-12', ymNow = y + '-' + String(mo).padStart(2, '0');   // 공제 양식이 생긴 달부터 저장한 값이 없으면 자동 계산 값을 씀
   const contracts = (await env.DB.prepare('SELECT * FROM contract' + (onlyId ? ' WHERE staff_id=' + (+onlyId) : '') + ' ORDER BY month').all()).results;
   const contractAt = (sid, ym) => { let c = null; contracts.forEach(r => { if (r.staff_id === sid && r.month <= ym) c = r; }); return c; };
   const out = staff.map(s => {
@@ -419,8 +425,10 @@ async function computePay(env, month, onlyId) {
     const days = new Set(shifts.map(x => dayStart(x.start))).size;
     const overWeeks = Object.entries(weeks).filter(([, v]) => v >= WEEK_LIMIT_MIN).map(([w, v]) => ({ week: +w, minutes: v }));
     const pc = pending.find(x => x.staff_id === s.id);
-    const ded = dedOf(s.id), dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
-    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
+    const saved = dedOf(s.id), dedAuto = !saved && ymNow >= DED_AUTO_FROM;
+    const ded = saved || (dedAuto ? insAuto(basePay + otPay + eduPay + evtPay + custPay + juhu) : { pension: null, health: null, employ: null, accident: null });
+    const dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
+    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, dedAuto, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
   }).filter(x => onlyId || x.shifts.length || x.unconfShifts.length || x.unresolved || x.active || x.juhu);
   return { month: `${y}-${String(mo).padStart(2, '0')}`, staff: out };
 }
@@ -438,7 +446,7 @@ async function payFixed(env, month, onlyId) {
   const out = r.staff.map(live => {
     const c = snaps[live.id]; if (!c) return live;
     const same = c.d.payTotal != null ? live.payTotal : live.pay;
-    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, unconfShifts: live.unconfShifts, unconfN: live.unconfN, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
+    return Object.assign({}, c.d, { id: live.id, name: live.name, color: live.color, active: live.active, confirmedAt: c.at, fixed: true, liveTotal: same, liveDed: live.ded, liveDedTotal: live.dedTotal, liveDedAuto: live.dedAuto, unconfShifts: live.unconfShifts, unconfN: live.unconfN, changed: same !== slipTotal(c.d) || (live.dedTotal || 0) !== (c.d.dedTotal || 0), unresolved: live.unresolved });
   });
   Object.keys(snaps).forEach(sid => { if (!out.some(x => x.id === +sid)) out.push(Object.assign({}, snaps[sid].d, { id: +sid, confirmedAt: snaps[sid].at, fixed: true, changed: false })); });   // 확정 뒤 기록이 지워져 계산 대상에서 빠진 직원도 확정본은 보여 줌
   r.staff = out;
