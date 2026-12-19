@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.42">
+<meta name="app-version" content="2026-12-19.43">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.42';
+const APP_VERSION = '2026-12-19.43';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -900,7 +900,7 @@ function vStaff(){
     <div style="position:relative;height:192px;margin-top:8px"><canvas id="hrC1"></canvas><div id="hrT" class="slv"></div></div>
     <div id="hrTl" class="hrtl"></div>${msg}</div>
   <div class="card"><h2>2. ${ml} 직원별 매출 <span class="hint" style="display:inline">천원 · 요일별 누적</span></h2>
-    <div style="position:relative;height:280px;margin-top:6px"><canvas id="hrC2"></canvas></div>
+    <div style="position:relative;height:196px;margin-top:6px"><canvas id="hrC2"></canvas></div>
     <div id="hrTb"></div>
     <p class="hint" style="margin:8px 0 0">한 시간 매출을 60분에 고르게 나눈 뒤 1분마다 그때 일한 직원에게 줍니다. 혼자 일한 시간은 그 직원이 다 가져가고, 함께 일한 시간만 반반(3명이면 3분의 1씩) 나눕니다. 근무시간이 많은 직원이 막대 위쪽에 쌓입니다. 근무 기록이 없는 시간의 매출은 "기록 없음"으로 따로 셉니다.</p></div>
   ${hrPayCard(ml)}`;
