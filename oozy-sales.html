@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.9">
+<meta name="app-version" content="2026-12-19.10">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -386,7 +386,7 @@ ol.steps small{color:var(--mute);display:block}
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.9';
+const APP_VERSION = '2026-12-19.10';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -824,6 +824,7 @@ function drawSales(){
    1. 일자별 매출: 달력에서 날짜를 고르면 그날 시간대 매출과 그 시간에 일한 직원,
       요일(달력 머리)을 고르면 그 요일 평균 시간대 매출과 그 요일에 일한 직원(몇 번 일했는지 진하기로)
    2. 직원별 매출: 시간마다 그 시간 매출을 일한 직원끼리 나눠(두 명이 한 시간 내내 일하면 반씩, 일부만 일하면 일한 분만큼) 요일별로 더함 */
+const HR_Y_MAX = 150;                              // 인적분석 1번 요일 평균 그래프 세로축 고정 (천원)
 let hrMon = '', hrSel = null, HR = null, hrBusy = false, hrCharts = [];
 const hrDays = () => sDays().filter(d=>d.slice(0,7)===hrMon);
 function hrMonths(){ const ms = sMonths(); if(ms.indexOf(hrMon)<0) hrMon = ms[ms.length-1]||''; return ms }
@@ -875,7 +876,7 @@ function vStaff(){
     <select id="hrMon" style="width:auto;min-width:140px;font-size:15px">${ms.map(m=>`<option value="${m}" ${m===hrMon?'selected':''}>${m.slice(0,4)}년 ${sMonLabel(m)}</option>`).join('')}</select>
     <span class="hint" style="margin:0">${days.length}일 · 근무관리 기록과 매출을 시간 단위로 맞춰 봅니다</span>
   </div>
-  <div class="card"><h2>1. ${ml} 일자별 매출 <span class="hint" style="display:inline">천원</span></h2>
+  <div class="card"><h2>1. ${ml} 일자별 매출 <span class="hint" style="display:inline">천원 · 요일 평균은 세로축 150 고정</span></h2>
     <div id="hrCal" class="scal" style="margin-top:8px"></div>
     <p class="hint no-print" style="margin:0 0 8px">날짜를 누르면 그 날, 맨 위 요일을 누르면 그 요일 평균을 봅니다. 칸 아래 숫자는 그 날 순매출(천원)입니다.</p>
     <h3 id="hrT" style="font-size:14.5px;margin:10px 0 6px"></h3>
@@ -922,12 +923,15 @@ function hrDraw(){
     rows = hrWork(d).map(x=>Object.assign(x, { frac:x.min.map(v=>v/60), sub:(Math.round(x.min.reduce((a,b)=>a+b,0)/6)/10)+'h' }));
   }
   document.getElementById('hrT').textContent = title;
+  const wdMode = hrSel.wd!=null, real = vals.slice();             // 요일 평균은 세로축 HR_Y_MAX 고정 — 넘는 막대는 맨 위까지, 금액은 실제 값
+  const shownV = wdMode ? vals.map(v=>v==null?null:Math.min(v, HR_Y_MAX)) : vals;
   const c1 = new Chart(document.getElementById('hrC1'), { type:'bar',
-    data:{ labels:SALES_HOURS.map(String), datasets:[{ data:vals, backgroundColor:'rgba(42,120,214,.75)', borderRadius:3, maxBarThickness:26 }] },
+    data:{ labels:SALES_HOURS.map(String), datasets:[{ data:shownV, backgroundColor:'rgba(42,120,214,.75)', borderRadius:3, maxBarThickness:26 }] },
     options:{ responsive:true, maintainAspectRatio:false, animation:false,
-      plugins:{ legend:{display:false}, tooltip:{ displayColors:false, callbacks:{ title:it=>it[0].label+'시~'+(+it[0].label+1)+'시', label:c=>kWon(c.parsed.y) } } },
+      plugins:{ legend:{display:false}, tooltip:{ displayColors:false, callbacks:{ title:it=>it[0].label+'시~'+(+it[0].label+1)+'시', label:c=>kWon(real[c.dataIndex])+(wdMode && real[c.dataIndex]>HR_Y_MAX?' (축 위로 넘침)':'') } } },
       scales:{ x:{ grid:{display:false}, ticks:{font:{size:11}, autoSkip:false, maxRotation:0} },
-        y:{ beginAtZero:true, grid:{color:'#e6e4de'}, ticks:{font:{size:11}}, afterFit:s=>{ s.width = Math.max(s.width, 52) } } } } });
+        y:Object.assign({ beginAtZero:true, grid:{color:'#e6e4de'}, ticks:Object.assign({font:{size:11}}, wdMode?{stepSize:30}:{}), afterFit:s=>{ s.width = Math.max(s.width, 52) } },
+          wdMode ? { min:0, max:HR_Y_MAX } : {}) } } });
   hrCharts.push(c1);
   const tl = document.getElementById('hrTl');
   const area = c1.chartArea, n = SALES_HOURS.length, cw = (area.right-area.left)/n;
