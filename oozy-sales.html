@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.49">
+<meta name="app-version" content="2026-12-19.50">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -411,7 +411,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.49';
+const APP_VERSION = '2026-12-19.50';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1458,9 +1458,10 @@ function vCost(){
         <td><button class="btn g sm" id="cVatAuto" title="매출의 10%로 되돌리기" style="${d.vat==null?'visibility:hidden':''}">10%</button></td></tr>
       ${uRow('cElec','전기세', d.elec, ua.elec, ua.eok ? (ua.en ? `전기요금 탭 ${ua.en}건 자동` : '전기요금 탭에 이 달 기록 없음') : '전기요금 자료를 못 불러옴')}
       ${uRow('cWater','수도세', d.water, ua.water, ua.wok ? (ua.wn ? `수도요금 탭 ${W_B} 몫 자동` : '수도요금 탭에 이 달 고지서 없음') : '수도요금 자료를 못 불러옴')}
-      ${ex.map((x,i)=>`<tr data-exr><td><input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)"></td>
+      ${ex.map((x,i)=>{ const def = EX_DEF.some(n=>exKey(n)===exKey(x.name));   // 기본 항목 — 이름은 글자로, 지우기 없음
+        return `<tr data-exr><td>${def ? `${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}<input type="hidden" data-exn value="${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}">` : `<input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)">`}</td>
         <td><input type="text" class="n" inputmode="numeric" data-exa value="${fmtIn(x.amt)}" placeholder="0"></td>
-        <td><button class="btn dg sm" data-exdel="${i}" title="이 항목 지우기">✕</button></td></tr>`).join('')}
+        <td>${def ? '' : `<button class="btn dg sm" data-exdel="${i}" title="이 항목 지우기">✕</button>`}</td></tr>` }).join('')}
     </tbody></table>
     <button class="btn g sm" id="cAdd" style="margin-top:8px">+ 항목 추가</button>
 
