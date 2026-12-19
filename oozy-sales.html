@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-20.2">
+<meta name="app-version" content="2026-12-20.3">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-20.2';
+const APP_VERSION = '2026-12-20.3';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1484,7 +1484,7 @@ function vCost(){
   return head + `
   <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
   <div class="card"><h2>${mlab} 지출</h2>
-    <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 <b>실지급액</b>(주휴 포함, 보험료 공제를 뺀 금액)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
+    <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 <b>실지급액</b>(주휴 포함, 보험료 공제를 뺀 금액)을, 보험료는 급여에서 공제한 보험료 합계(국민연금·건강·고용)를, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
     <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별 누계</span></h3>
     <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">누계금액</th><th class="n" style="width:20%">증액</th><th style="min-width:72px">메모</th></tr></thead><tbody>
     ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k).split(' ~ ').map(x=>+x.slice(3)).join(' ~ ')}</td>
@@ -1497,6 +1497,10 @@ function vCost(){
     <h3 style="font-size:14px;margin:18px 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
     <tr class="sub"><td>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
+    <table class="cmin" style="margin-top:6px"><tbody>
+      <tr><td>보험료<br><span class="hint" style="margin:0" id="cInsH">${d.ins==null?'급여 공제 합계 자동':'직접 입력'}</span></td>
+        <td><input type="text" class="n" inputmode="numeric" id="cIns" value="${fmtIn(d.ins==null?(pay.ded||0):d.ins)}" placeholder="0" data-auto="${d.ins==null?1:''}" data-av="${pay.ded||0}"></td>
+        <td class="dlt"><span data-dk="ins"></span><button class="btn g sm" id="cInsAuto" title="급여 공제 합계로 되돌리기" style="${d.ins==null?'display:none':''}">자동</button></td></tr></tbody></table>
 
     <h3 style="font-size:14px;margin:18px 0 6px">공과금 · 기타 <span class="hint" style="display:inline">( ) 전달 대비</span></h3>
     <table class="cmin"><tbody>
@@ -1528,7 +1532,7 @@ function costCollect(){
   const extra = [...document.querySelectorAll('[data-exr]')].map(r=>({ name:r.querySelector('[data-exn]').value.trim(), amt:numIn(r.querySelector('[data-exa]').value) }));
   const vi = q('#cVat');
   const au = id => q('#'+id).dataset.auto ? null : numIn(q('#'+id).value);
-  return { hq, elec:au('cElec'), water:au('cWater'), rent:numIn(q('#cRent').value),
+  return { hq, elec:au('cElec'), water:au('cWater'), ins:au('cIns'), rent:numIn(q('#cRent').value),
     vat: vi.dataset.auto ? null : numIn(vi.value), extra };
 }
 function costCalc(){
@@ -1542,17 +1546,17 @@ function costCalc(){
   const vi = document.getElementById('cVat'), vat = vi.dataset.auto ? Math.round(sales*VAT_RATE) : d.vat;
   if(vi.dataset.auto && document.activeElement!==vi) vi.value = fmtIn(vat);
   const uv = id => { const i = document.getElementById(id); return i.dataset.auto ? +i.dataset.av||0 : numIn(i.value) };
-  d.elec = uv('cElec'); d.water = uv('cWater');
-  const cost = hqT + pay + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
+  d.elec = uv('cElec'); d.water = uv('cWater'); d.ins = uv('cIns');
+  const cost = hqT + pay + d.ins + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
   document.getElementById('cHqT').textContent = won(hqT)+'원';
   document.getElementById('cCost').textContent = won(cost)+'원';
   const PV = COST && COST.prev ? totCalc(COST.prev) : null;            // 전달 (누계 탭과 같은 계산)
-  const cur = { hq:hqT, pay, rent:d.rent, vat, elec:d.elec, water:d.water, cost };
+  const cur = { hq:hqT, pay, ins:d.ins, rent:d.rent, vat, elec:d.elec, water:d.water, cost };
   document.querySelectorAll('[data-dk]').forEach(td=>{ const k = td.dataset.dk; td.innerHTML = PV && !PV.err ? dltTxt(cur[k], PV[k]) : '' });
   document.querySelectorAll('[data-exr]').forEach(r=>{ const td = r.querySelector('[data-dex]'); if(!td) return;
     const t = r.querySelector('[data-exn]').value.trim(), n = EX_DEF.find(k=>exKey(k)===exKey(t)) || t;
     td.innerHTML = PV && !PV.err && n ? dltTxt(numIn(r.querySelector('[data-exa]').value), PV.extra[n]||0) : '' });
-  const rows = [['본사 주문',hqT],['급여',pay],['월세',d.rent],['부가가치세',vat],['전기세',d.elec],['수도세',d.water]].concat(d.extra.filter(x=>x.name||x.amt).map(x=>[x.name||'(이름 없음)',x.amt]));
+  const rows = [['본사 주문',hqT],['급여',pay],['보험료',d.ins],['월세',d.rent],['부가가치세',vat],['전기세',d.elec],['수도세',d.water]].concat(d.extra.filter(x=>x.name||x.amt).map(x=>[x.name||'(이름 없음)',x.amt]));
   const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
   document.getElementById('cSum').innerHTML = `<table><tbody>
     <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}</td><td></td></tr>
@@ -1583,10 +1587,10 @@ function bindCost(){
   const v = document.getElementById('view');
   v.oninput = e => { const i = e.target; if(i.tagName!=='INPUT') return;   // 달 고르기(select)는 저장 안 한 내용으로 치지 않음
     if(i.matches('input.n')){ const pos = i.value.length - i.selectionStart; const n = numIn(i.value); i.value = n ? won(n) : ''; try{ const p2 = Math.max(0, i.value.length-pos); i.setSelectionRange(p2,p2) }catch(_){} }
-    if((i.id==='cElec'||i.id==='cWater') && i.dataset.auto){ i.dataset.auto=''; document.getElementById(i.id+'H').textContent='직접 입력'; document.getElementById(i.id+'Auto').style.display=''; }
+    if((i.id==='cElec'||i.id==='cWater'||i.id==='cIns') && i.dataset.auto){ i.dataset.auto=''; document.getElementById(i.id+'H').textContent='직접 입력'; document.getElementById(i.id+'Auto').style.display=''; }
     if(i.id==='cVat' && i.dataset.auto){ i.dataset.auto=''; document.getElementById('cVatH').textContent='직접 입력'; document.getElementById('cVatAuto').style.display=''; }
     costDirty = true; costCalc(); };
-  ['cElec','cWater'].forEach(id=>{ document.getElementById(id+'Auto').onclick = () => { COST.data = Object.assign({}, COST.data, costCollect()); COST.data[id==='cElec'?'elec':'water'] = null; costDirty = true; render() } });
+  ['cElec','cWater','cIns'].forEach(id=>{ document.getElementById(id+'Auto').onclick = () => { COST.data = Object.assign({}, COST.data, costCollect()); COST.data[{cElec:'elec',cWater:'water',cIns:'ins'}[id]] = null; costDirty = true; render() } });
   document.getElementById('cVatAuto').onclick = () => { const i=document.getElementById('cVat'); i.dataset.auto='1';
     document.getElementById('cVatH').textContent='매출의 10% 자동'; document.getElementById('cVatAuto').style.display='none'; costDirty = true; costCalc(); };
   document.getElementById('cAdd').onclick = () => { COST.data = Object.assign({}, COST.data, costCollect()); const ex = COST.data.extra.slice(), li = ex.findIndex(x=>exKey(x.name)===exKey(EX_LAST)), at = li<0 ? ex.length : li;
@@ -1615,15 +1619,16 @@ function totCalc(r){
   const rent = d.rent==null ? RENT_DEF : d.rent, vat = d.vat==null ? Math.round(sales*VAT_RATE) : d.vat;
   const extra = {}; (d.extra||[]).forEach(x=>{ const t = (x.name||'').trim(), dn = EX_DEF.find(k=>exKey(k)===exKey(t)), n = dn || t || '(이름 없음)'; extra[n] = (extra[n]||0) + (x.amt||0) });
   const ua = utilAuto(r.m), exT = Object.values(extra).reduce((a,b)=>a+b,0), elec = d.elec||ua.elec, water = d.water||ua.water;
-  const cost = hq + pay + rent + elec + water + vat + exT;
-  return { m:r.m, sales, hq, pay, rent, elec, water, vat, extra, cost, left: sales - cost };
+  const ins = d.ins==null ? ((r.pay&&r.pay.ded)||0) : d.ins;             // 보험료 — 저장 안 했으면 급여 공제 합계
+  const cost = hq + pay + ins + rent + elec + water + vat + exT;
+  return { m:r.m, sales, hq, pay, ins, rent, elec, water, vat, extra, cost, left: sales - cost };
 }
 function totDraw(){                              // 누계 — 월별 지출을 항목별로 쌓은 영역 그래프
   const cv = document.getElementById('tC1'); if(!cv || !TOT) return;
   salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts = [];
   const rows = TOT.rows.map(totCalc);
   let exNames = EX_DEF.slice(); rows.forEach(r=>{ if(!r.err) Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) }) }); exNames = exOrder(exNames);
-  const items = [['본사 주문',r=>r.hq],['급여',r=>r.pay],['월세',r=>r.rent],['전기세',r=>r.elec],['수도세',r=>r.water],['부가가치세',r=>r.vat]]
+  const items = [['본사 주문',r=>r.hq],['급여',r=>r.pay],['보험료',r=>r.ins],['월세',r=>r.rent],['전기세',r=>r.elec],['수도세',r=>r.water],['부가가치세',r=>r.vat]]
     .concat(exNames.map(n=>[n, r=>r.extra[n]||0]));
   const COL = ['#2a78d6','#1baf7a','#eda100','#e34948','#0e8fa8','#6250d6','#eb6834','#8a5a2b','#c2417a','#4b7f2f','#7a7a7a'];
   const val = (r,f) => r.err ? 0 : (f(r)||0);
@@ -1680,7 +1685,7 @@ function vTotal(){
     sLine('<b>매출 계</b>', x=>'<b>₩ '+chun(x.tot)+'</b>', `<b>₩ ${chun(ytot)}</b>`, {tr:'sub sumr'})
   ].join('');
   const body = [
-    line('본사 주문', r=>r.hq, {ind:1}), line('급여', r=>r.pay, {ind:1}), line('월세', r=>r.rent, {ind:1}),
+    line('본사 주문', r=>r.hq, {ind:1}), line('급여', r=>r.pay, {ind:1}), line('보험료', r=>r.ins, {ind:1}), line('월세', r=>r.rent, {ind:1}),
     line('전기세', r=>r.elec, {ind:1}), line('수도세', r=>r.water, {ind:1}), line('부가가치세', r=>r.vat, {ind:1}),
     exNames.map(n=>line(esc(n), r=>r.extra[n]||0, {ind:1})).join(''),
     line('<b>지출 계</b>', r=>r.cost, {tr:'sub sumr'}),
@@ -1694,7 +1699,7 @@ function vTotal(){
     <div class="scroll" style="max-height:none"><table class="ws" style="min-width:${70+rows.length*100+100}px">${thead}<tbody>${dLine}${sec('매출')}${sBody}${sec('지출')}${body}</tbody></table></div>
     <p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
     ${bad.length?`<p class="out" style="margin:8px 0 0">${bad.map(r=>+r.m.slice(5,7)+'월').join('·')} 지출을 불러오지 못했습니다 (${esc(bad[0].err)}). 누계에서는 빠져 있습니다. <button class="btn g sm" id="tRetry">다시 불러오기</button></p>`:''}
-    <p class="hint" style="margin:8px 0 0">금액은 천 원 단위(천 원 아래 버림)이고, ( ) 안은 그 달 매출(누계 칸은 그 해 매출)에 대한 비율을 반올림한 값입니다. 지출은 지출분석에 저장한 금액이고, 남은 금액은 매출 계에서 지출 계를 뺀 값(매출 − 지출)입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">금액은 천 원 단위(천 원 아래 버림)이고, ( ) 안은 그 달 매출(누계 칸은 그 해 매출)에 대한 비율을 반올림한 값입니다. 지출은 지출분석에 저장한 금액이고, 남은 금액은 매출 계에서 지출 계를 뺀 값(매출 − 지출)입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여(실지급액)와 보험료(급여 공제 합계)는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
   <div class="card"><h2>${totYear}년 월별 지출 <span class="hint" style="display:inline">금액 천원 · 항목별로 쌓은 영역</span></h2>
     <div style="position:relative;height:300px;margin-top:6px"><canvas id="tC1"></canvas></div>
     <p class="hint" style="margin:8px 0 0">월 아래 숫자는 그 달 지출 계(천원)입니다. 그 해 지출이 적은 항목부터 아래에 쌓았습니다. 위 지출 표와 같은 자료입니다.</p></div>`;

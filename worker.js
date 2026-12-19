@@ -17,6 +17,7 @@
 // 2026-12-10 : 공제(보험료) 달마다 직원별 저장 (/admin/deduct) — 명세서 세부내역의 공제 행·실지급액
 // 2026-12-13 : 직원 기록하기에서 근무 종류(기본·추가·교육·기타) 선택 — /my/punch kind, /week 에 tag
 // 2026-12-18 : 관리자 비밀번호 힌트 — /admin/pinhint (settings 'admin_pin_hint', 관리자만, 비밀번호 그대로는 못 넣음)
+// 2026-12-20 : 지출분석 보험료 — /cost pay.ded(그 달 보험료 공제 합계), data.ins(직접 입력, null이면 자동)
 // 2026-12-20 : 지출분석 급여(/cost pay) = 실지급액 (지급 계 − 보험료 공제)
 // 2026-12-20 : 공제(보험료) 기본 자동 계산 — 12월분부터 직원별로 저장한 공제가 없으면 월 지급액으로 어림값을 계산해 씀(dedAuto). 저장하면 그 값, 모두 비워 저장하면 다시 자동
 // 2026-12-19 : 백업 — 구글 드라이브 '백업' 폴더에 백업YYMMDD.json 으로 5개까지 보관(오래된 것부터 휴지통, 백업 전용 앱스 스크립트를 서버에서 부름: 변수 BACKUP_URL·BACKUP_KEY), 백업 보기(X-View 헤더 → v_ 표 읽기 전용), 백업 불러오기(지금 자료를 먼저 백업으로 남김), 내려받은 파일을 백업 목록에 넣기
@@ -826,7 +827,7 @@ async function route(req, env) {
       const pay = await payFixed(env, month);                         // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함). 확정한 달은 확정 금액 그대로
       const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0 })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
-      return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), staff: st, confirmed: cf > 0 } });
+      return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), ded: st.reduce((a, s) => a + s.ded, 0), staff: st, confirmed: cf > 0 } });   // ded = 보험료 공제 합계 (지출분석 보험료 자동값)
     }
     if (p === '/cost' && m === 'POST') {
       const d = b.data || {}, hq = {};
@@ -834,7 +835,7 @@ async function route(req, env) {
         hq[wk] = { amt: amt(v.amt), memo: txt(v.memo, 60) };
       const extra = (Array.isArray(d.extra) ? d.extra : []).slice(0, 30).map(x => ({ name: txt(x && x.name, 30), amt: amt(x && x.amt) })).filter(x => x.name || x.amt);
       const opt = v => v === '' || v == null ? null : amt(v);          // 비우면 null → 화면에서 기본값(월세 110만 원, 부가세 매출의 10%)
-      const data = { hq, elec: opt(d.elec), water: opt(d.water), rent: opt(d.rent), vat: opt(d.vat), extra, at: now };   // 전기·수도 비우면 null → 화면에서 전기요금·수도요금 탭 기록으로 자동
+      const data = { hq, elec: opt(d.elec), water: opt(d.water), rent: opt(d.rent), vat: opt(d.vat), ins: opt(d.ins), extra, at: now };   // ins: 보험료 (비우면 null → 급여 공제 합계 자동)   // 전기·수도 비우면 null → 화면에서 전기요금·수도요금 탭 기록으로 자동
       await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(key, JSON.stringify(data)).run();
       return json({ ok: true, data });
     }
