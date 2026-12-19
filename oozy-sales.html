@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.32">
+<meta name="app-version" content="2026-12-19.33">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.32';
+const APP_VERSION = '2026-12-19.33';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -869,7 +869,7 @@ function hrShare(days){
       for(let k=0;k<60;k++){ const t = hs + k*6e4 + 3e4;                     // 그 분의 가운데 시각
         const on = ws.filter(x=>x.iv.some(r=>r[0]<=t && t<r[1]));
         if(!on.length){ none += per; continue }
-        on.forEach(x=>{ const o = out[x.id] || (out[x.id] = { name:x.name, color:x.color, wd:[0,0,0,0,0,0,0], tot:0, min:0 });
+        on.forEach(x=>{ const o = out[x.id] || (out[x.id] = { id:x.id, name:x.name, color:x.color, wd:[0,0,0,0,0,0,0], tot:0, min:0 });
           const g = per / on.length; o.wd[j] += g; o.tot += g }) } });
     ws.forEach(x=>{ const o = out[x.id]; if(o) o.min += x.min.reduce((a,b)=>a+b,0) });
   });
@@ -914,10 +914,13 @@ function hrPayCard(ml){
   const hrs = m => (Math.round((m||0)/6)/10).toLocaleString('ko-KR');
   const amt = x => x.payTotal!=null ? x.payTotal : (x.pay||0);
   const tD = list.reduce((a,x)=>a+(x.days||0),0), tM = list.reduce((a,x)=>a+(x.paid||0),0), tP = list.reduce((a,x)=>a+amt(x),0);
-  return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간</th><th class="n">급여</th></tr></thead><tbody>
-    ${list.map(x=>`<tr><td class="nw">${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}</td><td class="n"><b>${won(amt(x))}</b></td></tr>`).join('')}
-    <tr class="sub"><td>합계</td><td class="n">${tD}</td><td class="n">${hrs(tM)}</td><td class="n">${won(tP)}</td></tr></tbody></table>
-    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간, 급여는 공제 전 금액(기본급·추가근무·주휴수당 포함)입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
+  const sh = hrShare(hrDays()), salesOf = {}; sh.list.forEach(o=>salesOf[o.id]=o.tot);              // 매출 대비 = 급여 ÷ 그 직원 매출 (2번 직원별 매출)
+  const ratio = (p, sv) => sv ? Math.round(p/sv*100)+'%' : '-';
+  const tS = list.reduce((a,x)=>a+(salesOf[x.id]||0),0);
+  return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간</th><th class="n">급여</th><th class="n">매출 대비</th></tr></thead><tbody>
+    ${list.map(x=>`<tr><td class="nw">${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}</td><td class="n"><b>${won(amt(x))}</b></td><td class="n">${ratio(amt(x), salesOf[x.id])}</td></tr>`).join('')}
+    <tr class="sub"><td>합계</td><td class="n">${tD}</td><td class="n">${hrs(tM)}</td><td class="n">${won(tP)}</td><td class="n">${ratio(tP, tS)}</td></tr></tbody></table>
+    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간, 급여는 공제 전 금액(기본급·추가근무·주휴수당 포함)입니다. 매출 대비는 급여를 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
 }
 function hrCal(days){
   const box = document.getElementById('hrCal'); if(!box) return;
