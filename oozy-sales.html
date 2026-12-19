@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.26">
+<meta name="app-version" content="2026-12-19.27">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -368,7 +368,7 @@ ol.steps small{color:var(--mute);display:block}
 .scal.sm .cd{min-height:0;padding:3px 0;border-radius:6px}
 .scal.sm .cd b{font-size:12.5px;line-height:1.25}
 .scal.sm .cd,.scal.sm .ch.hw{display:flex;flex-direction:row;align-items:baseline;justify-content:center;gap:3px}
-.scal.sm .cd small,.scal.sm .ch.hw small{display:inline;font-size:11px;line-height:1.25;color:#7b3fbf;font-weight:600}   /* 달력 옆 매출 — 10% 크게, 보라색 */
+.scal.sm .cd small,.scal.sm .ch.hw small{display:inline;font-size:11px;line-height:1.25;color:#c62828;font-weight:600}   /* 달력 옆 매출 — 10% 크게, 붉은색 */
 .scal.sm .cd.on small,.scal.sm .ch.hw.on small{color:rgba(255,255,255,.92)}
 .scal.sm .ch.hw b{display:inline;font-size:12.5px;line-height:1.25}
 .scal.sm .ch.hw{padding:2px 0;border-radius:6px}
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.26';
+const APP_VERSION = '2026-12-19.27';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
