@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.41">
+<meta name="app-version" content="2026-12-19.42">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.41';
+const APP_VERSION = '2026-12-19.42';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -669,6 +669,8 @@ function anWdTable(days, label){
   </tbody></table></div><p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
   <p class="hint" style="margin:6px 0 0">요일마다 평균 매출입니다. 가장 높은 요일은 초록, 가장 낮은 요일은 빨강입니다.</p>`;
 }
+/* 최고 최저 매출 — '1,773 (21) ~ 745 (27)' (천원, 괄호는 날짜) */
+const hiLoCell = (hi, lo, f) => `<span class="in">${chun(sTotal(hi))} (${f(hi)})</span> ~ <span class="out">${chun(sTotal(lo))} (${f(lo)})</span>`;
 function anMonTable(){
   const ms = sMonths(); if(!ms.length) return '';
   const st = ms.map(m=>{ const ds=sDays().filter(d=>d.slice(0,7)===m), a=sMonthStat(m);
@@ -677,14 +679,14 @@ function anMonTable(){
   let bd=all[0], wd=all[0]; all.forEach(d=>{ if(sTotal(d)>sTotal(bd)) bd=d; if(sTotal(d)<sTotal(wd)) wd=d });
   const hT = hiLo(st, x=>x.tot), hA = hiLo(st, x=>x.avg);
   return `<div class="scroll"><table class="ws"><thead><tr><th class="nw">달</th><th class="n">영업일</th><th class="n">합계</th><th class="n">하루 평균</th>
-      <th class="n">전월 대비</th><th class="nw">최고 매출일</th><th class="nw">최저 매출일</th></tr></thead><tbody>
+      <th class="n">전월 대비</th><th class="nw">최고 최저 매출</th></tr></thead><tbody>
     ${st.map((a,i)=>{ const p=i?st[i-1]:null, gap=p&&p.avg?Math.round((a.avg/p.avg-1)*100):null;
       return `<tr><td class="nw">${a.m.slice(0,4)}년 ${sMonLabel(a.m)}</td><td class="n">${a.n}일</td><td class="n ${mark(a.tot,hT)}">₩ ${chun(a.tot)}</td><td class="n ${mark(a.avg,hA)}">₩ ${chun(a.avg)}</td>
         <td class="n ${gap!=null&&gap<0?'out':gap!=null?'in':''}">${gap==null?'-':(gap>0?'+':'')+gap+'%'}</td>
-        <td class="nw in">${dayLab(a.best)} ₩ ${chun(sTotal(a.best))}</td><td class="nw out">${dayLab(a.lo)} ₩ ${chun(sTotal(a.lo))}</td></tr>` }).join('')}
+        <td class="nw">${hiLoCell(a.best, a.lo, d=>+d.slice(8))}</td></tr>` }).join('')}
     <tr class="sub"><td>합계</td><td class="n">${n}일</td><td class="n">₩ ${chun(tot)}</td><td class="n">₩ ${chun(n?tot/n:0)}</td><td></td>
-      <td class="nw in">${sLab(bd)} ₩ ${chun(sTotal(bd))}</td><td class="nw out">${sLab(wd)} ₩ ${chun(sTotal(wd))}</td></tr>
-    <tr class="sub"><td>월 평균</td><td class="n">${(n/st.length).toFixed(1)}일</td><td class="n">₩ ${chun(tot/st.length)}</td><td></td><td></td><td></td><td></td></tr>
+      <td class="nw">${hiLoCell(bd, wd, d=>+d.slice(5,7)+'/'+(+d.slice(8)))}</td></tr>
+    <tr class="sub"><td>월 평균</td><td class="n">${(n/st.length).toFixed(1)}일</td><td class="n">₩ ${chun(tot/st.length)}</td><td></td><td></td><td></td></tr>
   </tbody></table></div><p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
   ${ms.length<2?'<p class="hint" style="margin:6px 0 0">달이 하나뿐이면 높고 낮음 색은 표시하지 않습니다. 개업 첫 달은 영업일이 적어 합계가 작게 나옵니다.</p>':''}`;
 }
