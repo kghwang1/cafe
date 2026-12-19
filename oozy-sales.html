@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.54">
+<meta name="app-version" content="2026-12-19.55">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -414,7 +414,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.54';
+const APP_VERSION = '2026-12-19.55';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -542,13 +542,14 @@ function curWeek(days){                    // 오늘이 든 주, 없으면 자�
 function weekSpan(k){ return k.slice(5,7)+'/'+k.slice(8,10)+' ~ '+dayOfWeek(k,6).slice(5,7)+'/'+dayOfWeek(k,6).slice(8,10) }
 function sWeeks(days){ const w=[]; days.forEach(d=>{ const k=monOf(d); if(w.indexOf(k)<0) w.push(k) }); return w.sort() }
 const wLab = (k,i) => (i+1)+'주 ('+k.slice(5,7)+'/'+k.slice(8,10)+'~)';
-/* 날짜를 골랐을 때 비교선 — 그 달 같은 요일의 시간대별 평균 (그 달 첫 주 = 그 요일이 처음 나온 날이면 전달 같은 요일 평균). 천원 단위 */
+/* 날짜를 골랐을 때 비교선 — 그 달 같은 요일의 시간대별 평균. 그 달에 그 요일 기록이 1일뿐이면(2주째가 기록되기 전) 전달 같은 요일 평균. 천원 단위 */
 function hourRef(d){
-  const m = d.slice(0,7), w = wdIdx(d), first = +d.slice(8,10) <= 7;
+  const m = d.slice(0,7), w = wdIdx(d);
   const pm = (()=>{ const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') })();
-  const use = first ? pm : m, ds = sDays().filter(x=>x.slice(0,7)===use && wdIdx(x)===w);
+  const cur = sDays().filter(x=>x.slice(0,7)===m && wdIdx(x)===w), first = cur.length < 2;
+  const use = first ? pm : m, ds = first ? sDays().filter(x=>x.slice(0,7)===pm && wdIdx(x)===w) : cur;
   if(!ds.length) return null;
-  return { vals: sHourAvg(ds).map(v=>v==null?null:v/1000), name: sMonLabel(use)+' '+WD_LAB[w]+' 평균'+(first?' (첫 주 · 전달)':''), n: ds.length };
+  return { vals: sHourAvg(ds).map(v=>v==null?null:v/1000), name: sMonLabel(use)+' '+WD_LAB[w]+' 평균'+(first?' (전달)':''), n: ds.length };
 }
 const refDs = (ref, YM) => ({ type:'line', data: ref.vals.map(v=>v==null?null:Math.min(v,YM)), isRef:1, label:ref.name,
   borderColor:'#9aa0a8', borderWidth:2, borderDash:[6,4], pointRadius:0, pointHoverRadius:3, pointHitRadius:8, tension:0.3, spanGaps:true, order:0 });
