@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.33">
+<meta name="app-version" content="2026-12-19.34">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.33';
+const APP_VERSION = '2026-12-19.34';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -512,6 +512,8 @@ const sPart = (d,h) => (SALES_PART[d]||[]).indexOf(h)>=0;
 const sDow = d => WKN[new Date(d+'T00:00:00').getDay()];
 const sLab = d => d.slice(5,7)+'/'+d.slice(8,10)+'('+sDow(d)+')'+(SALES_PART[d]?'*':'');
 const sK = n => (n/1000).toFixed(1);
+const chun = n => Math.floor((+n||0)/1000).toLocaleString('ko-KR');   // 천원 단위 (천 원 아래 버림) — 예: 1,773,550 → 1,773
+const dayLab = d => (+d.slice(8,10))+'('+sDow(d)+')'+(SALES_PART[d]?'*':'');   // 21(수)
 const man = n => n==null ? '-' : Math.round(n/10000)+'';   // 달력 옆 숫자 — 만원 단위
 const kWon = k => k==null ? '-' : (+k).toFixed(1)+'천원';   // 그래프 값(천원) 그대로 표시 (예: 15.5천원 = 15,500원)
 const HOUR_Y_MAX = 200;                              // 매출분석·인적분석 1번 시간대 매출 그래프 세로축 고정 (천원)
@@ -675,13 +677,13 @@ function anMonTable(){
   let bd=all[0], wd=all[0]; all.forEach(d=>{ if(sTotal(d)>sTotal(bd)) bd=d; if(sTotal(d)<sTotal(wd)) wd=d });
   const hT = hiLo(st, x=>x.tot), hA = hiLo(st, x=>x.avg);
   return `<div class="scroll"><table class="ws"><thead><tr><th class="nw">달</th><th class="n">영업일</th><th class="n">합계</th><th class="n">하루 평균</th>
-      <th class="n">전월 대비</th><th class="nw">최고 매출일</th><th class="nw">최저 매출일</th></tr></thead><tbody>
+      <th class="n">전월 대비</th><th class="nw">최고 매출일 <span style="font-weight:400">(천원)</span></th><th class="nw">최저 매출일 <span style="font-weight:400">(천원)</span></th></tr></thead><tbody>
     ${st.map((a,i)=>{ const p=i?st[i-1]:null, gap=p&&p.avg?Math.round((a.avg/p.avg-1)*100):null;
       return `<tr><td class="nw">${a.m.slice(0,4)}년 ${sMonLabel(a.m)}</td><td class="n">${a.n}일</td><td class="n ${mark(a.tot,hT)}">${won(a.tot)}</td><td class="n ${mark(a.avg,hA)}">${won(a.avg)}</td>
         <td class="n ${gap!=null&&gap<0?'out':gap!=null?'in':''}">${gap==null?'-':(gap>0?'+':'')+gap+'%'}</td>
-        <td class="nw in">${sLab(a.best)} ${won(sTotal(a.best))}</td><td class="nw out">${sLab(a.lo)}${star(a.lo)} ${won(sTotal(a.lo))}</td></tr>` }).join('')}
+        <td class="nw in">${dayLab(a.best)} ${chun(sTotal(a.best))}</td><td class="nw out">${dayLab(a.lo)} ${chun(sTotal(a.lo))}</td></tr>` }).join('')}
     <tr class="sub"><td>합계</td><td class="n">${n}일</td><td class="n">${won(tot)}</td><td class="n">${won(n?tot/n:0)}</td><td></td>
-      <td class="nw in">${sLab(bd)} ${won(sTotal(bd))}</td><td class="nw out">${sLab(wd)}${star(wd)} ${won(sTotal(wd))}</td></tr>
+      <td class="nw in">${sLab(bd)} ${chun(sTotal(bd))}</td><td class="nw out">${sLab(wd)} ${chun(sTotal(wd))}</td></tr>
     <tr class="sub"><td>월 평균</td><td class="n">${(n/st.length).toFixed(1)}일</td><td class="n">${won(tot/st.length)}</td><td></td><td></td><td></td><td></td></tr>
   </tbody></table></div><p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
   ${ms.length<2?'<p class="hint" style="margin:6px 0 0">달이 하나뿐이면 높고 낮음 색은 표시하지 않습니다. 개업 첫 달은 영업일이 적어 합계가 작게 나옵니다.</p>':''}`;
@@ -986,11 +988,11 @@ function hrDraw(){
       plugins:{ legend:{display:false}, tooltip:{ callbacks:{ title:it=>it[0].label+'요일', label:c=>c.dataset.label+' '+kWon(c.parsed.y) } } },
       scales:{ x:{stacked:true,grid:{display:false},ticks:{font:{size:12}}}, y:{stacked:true,beginAtZero:true,grid:{color:'#e6e4de'},ticks:{font:{size:11}}} } } }));   // 요일마다 한 막대에 직원별로 쌓음
   const all = sh.list.reduce((a,o)=>a+o.tot,0) + sh.none;
-  tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">매출</th><th class="n">시간당</th></tr></thead><tbody>
+  tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">매출(천)</th><th class="n">시간당</th></tr></thead><tbody>
     ${sh.list.map(o=>`<tr><td class="nw"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;background:${hrSt(o).bg};border:2px solid ${hrSt(o).bd};margin-right:6px"></span>${esc(o.name)}</td>
-      <td class="n">${(Math.round(o.min/6)/10)}h</td><td class="n"><b>₩ ${won(o.tot)}</b><span class="hint" style="margin:0"> ${all?Math.round(o.tot/all*100):0}%</span></td><td class="n">${o.min?'₩ '+won(o.tot/(o.min/60)):'-'}</td></tr>`).join('')}
-    ${sh.none?`<tr><td class="nw hint" style="margin:0">기록 없음</td><td></td><td class="n">₩ ${won(sh.none)}<span class="hint" style="margin:0"> ${Math.round(sh.none/all*100)}%</span></td><td></td></tr>`:''}
-    <tr class="sub"><td>합계</td><td></td><td class="n">₩ ${won(all)}</td><td></td></tr></tbody></table>`;
+      <td class="n">${(Math.round(o.min/6)/10)}h</td><td class="n"><b>₩ ${chun(o.tot)}</b><span class="hint" style="margin:0"> ${all?Math.round(o.tot/all*100):0}%</span></td><td class="n">${o.min?'₩ '+won(o.tot/(o.min/60)):'-'}</td></tr>`).join('')}
+    ${sh.none?`<tr><td class="nw hint" style="margin:0">기록 없음</td><td></td><td class="n">₩ ${chun(sh.none)}<span class="hint" style="margin:0"> ${Math.round(sh.none/all*100)}%</span></td><td></td></tr>`:''}
+    <tr class="sub"><td>합계</td><td></td><td class="n">₩ ${chun(all)}</td><td></td></tr></tbody></table>`;
 }
 function bindStaff(){
   const sel = document.getElementById('hrMon');
@@ -1468,16 +1470,16 @@ function costCalc(){
   const cost = hqT + pay + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
   document.getElementById('cHqT').textContent = won(hqT)+'원';
   document.getElementById('cCost').textContent = won(cost)+'원';
-  const pc = v => sales ? ' 매출의 '+(v/sales*100).toFixed(1)+'%' : '';   // 금액 옆 — 매출에 대한 비율
   const rows = [['본사 주문',hqT],['급여',pay],['월세',d.rent],['부가가치세',vat],['전기세',d.elec],['수도세',d.water]].concat(d.extra.filter(x=>x.name||x.amt).map(x=>[x.name||'(이름 없음)',x.amt]));
-  document.getElementById('cSum').innerHTML = `<table><tbody>
-    <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${won(sales)}</b>${spart?' *':''}</td></tr>
-    <tr class="sumgap"><td colspan="2"></td></tr>
-    ${rows.map(r=>`<tr><td style="padding-left:18px">${esc(r[0])}</td><td class="n">${won(r[1])}원<span class="hint" style="margin:0">${pc(r[1])}</span></td></tr>`).join('')}
-    <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><b>${won(cost)}원</b><span class="hint" style="margin:0">${pc(cost)}</span></td></tr>
-    <tr class="sumgap"><td colspan="2"></td></tr>
-    <tr class="sumy"><td>남은 금액 (매출 − 지출)</td><td class="n ${left<0?'out':'in'}">${left<0?'−':''}${won(Math.abs(left))}원<span class="hint" style="margin:0">${pc(left)}</span></td></tr>
-  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액 옆 %는 매출에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
+  const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
+  document.getElementById('cSum').innerHTML = `<table><thead><tr><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율(매출대비)</th></tr></thead><tbody>
+    <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}</td><td></td></tr>
+    <tr class="sumgap"><td colspan="3"></td></tr>
+    ${rows.map(r=>`<tr><td style="padding-left:18px">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
+    <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><span style="float:left">₩</span><b>${chun(cost)}</b></td><td class="n">${pr(cost)}</td></tr>
+    <tr class="sumgap"><td colspan="3"></td></tr>
+    <tr class="sumy"><td>남은 금액 (매출 − 지출)</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}</td><td class="n">${pr(left)}</td></tr>
+  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
   const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
 }
 async function costLoad(){
