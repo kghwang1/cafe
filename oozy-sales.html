@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.31">
+<meta name="app-version" content="2026-12-19.32">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.31';
+const APP_VERSION = '2026-12-19.32';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -852,7 +852,8 @@ function hrWork(d){
   HR.punches.forEach(p=>{
     let s = +p.start, e = p.end==null ? (p.status==='open' && now-s < 16*36e5 ? now : null) : +p.end;
     if(e==null || e<=d0 || s>=d0+864e5) return;
-    const x = by[p.staff_id] || (by[p.staff_id] = { id:p.staff_id, name:p.name, color:HR.col[p.staff_id]||'#7a7a7a', min:SALES_HOURS.map(()=>0) });
+    const x = by[p.staff_id] || (by[p.staff_id] = { id:p.staff_id, name:p.name, color:HR.col[p.staff_id]||'#7a7a7a', min:SALES_HOURS.map(()=>0), iv:[] });
+    x.iv.push([s,e]);                                   // 실제 근무 구간 (2번 직원별 매출을 1분 단위로 나눌 때 씀)
     SALES_HOURS.forEach((h,i)=>{ const hs = d0+h*36e5, he = hs+36e5; x.min[i] += Math.max(0, Math.min(e,he)-Math.max(s,hs))/6e4 });
   });
   return Object.values(by).filter(x=>x.min.some(v=>v>0)).sort((a,b)=>a.min.findIndex(v=>v>0)-b.min.findIndex(v=>v>0) || a.id-b.id);
@@ -862,10 +863,14 @@ function hrShare(days){
   const out = {}; let none = 0;
   days.forEach(d=>{ const ws = hrWork(d), j = wdIdx(d);
     SALES[d].forEach((v,i)=>{ if(!v) return;
-      const on = ws.filter(x=>x.min[i]>0); if(!on.length){ none += v; return }      // 그 시간에 일한 직원끼리 똑같이 나눔 (2명이면 반반)
-      on.forEach(x=>{
-        const o = out[x.id] || (out[x.id] = { name:x.name, color:x.color, wd:[0,0,0,0,0,0,0], tot:0, min:0 });
-        const g = v / on.length; o.wd[j] += g; o.tot += g }) });
+      /* 1분 단위: 그 시간 매출을 60분에 고르게 나눈 뒤, 분마다 그때 일한 직원끼리 똑같이 나눔
+         (혼자 일한 분은 그 직원이 다 가져가고, 둘이 겹친 분만 반반, 아무도 없던 분은 '기록 없음') */
+      const d0 = new Date(d+'T00:00:00').getTime(), hs = d0 + SALES_HOURS[i]*36e5, per = v/60;
+      for(let k=0;k<60;k++){ const t = hs + k*6e4 + 3e4;                     // 그 분의 가운데 시각
+        const on = ws.filter(x=>x.iv.some(r=>r[0]<=t && t<r[1]));
+        if(!on.length){ none += per; continue }
+        on.forEach(x=>{ const o = out[x.id] || (out[x.id] = { name:x.name, color:x.color, wd:[0,0,0,0,0,0,0], tot:0, min:0 });
+          const g = per / on.length; o.wd[j] += g; o.tot += g }) } });
     ws.forEach(x=>{ const o = out[x.id]; if(o) o.min += x.min.reduce((a,b)=>a+b,0) });
   });
   return { list:Object.values(out).sort((a,b)=>b.tot-a.tot), none };
@@ -891,7 +896,7 @@ function vStaff(){
   <div class="card"><h2>2. ${ml} 직원별 매출 <span class="hint" style="display:inline">천원 · 요일별 누적</span></h2>
     <div style="position:relative;height:280px;margin-top:6px"><canvas id="hrC2"></canvas></div>
     <div id="hrTb"></div>
-    <p class="hint" style="margin:8px 0 0">시간마다 그 시간 매출을 그때 일한 직원끼리 똑같이 나눠 더했습니다 (2명이면 반반, 3명이면 3분의 1씩). 근무시간이 많은 직원이 막대 위쪽에 쌓입니다. 근무 기록이 없는 시간의 매출은 "기록 없음"으로 따로 셉니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">한 시간 매출을 60분에 고르게 나눈 뒤 1분마다 그때 일한 직원에게 줍니다. 혼자 일한 시간은 그 직원이 다 가져가고, 함께 일한 시간만 반반(3명이면 3분의 1씩) 나눕니다. 근무시간이 많은 직원이 막대 위쪽에 쌓입니다. 근무 기록이 없는 시간의 매출은 "기록 없음"으로 따로 셉니다.</p></div>
   ${hrPayCard(ml)}`;
 }
 /* 3번 급여 — 근무관리(근무·급여)의 그 달 급여 계산: 확정한 직원은 확정 금액, 나머지는 지금 기록으로 */
