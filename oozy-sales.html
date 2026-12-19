@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.23">
+<meta name="app-version" content="2026-12-19.24">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -405,7 +405,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.23';
+const APP_VERSION = '2026-12-19.24';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -514,7 +514,7 @@ const sK = n => (n/1000).toFixed(1);
 const man = n => n==null ? '-' : Math.round(n/10000)+'';   // 달력 옆 숫자 — 만원 단위
 const kWon = k => k==null ? '-' : (+k).toFixed(1)+'천원';   // 그래프 값(천원) 그대로 표시 (예: 15.5천원 = 15,500원)
 const HOUR_Y_MAX = 200;                              // 매출분석·인적분석 1번 시간대 매출 그래프 세로축 고정 (천원)
-const hourLbl = (name, amt) => esc(name)+' : ₩ '+won(amt);   // 그래프 안 왼쪽 위 매출 표시 — 예: 목 : ₩ 737,000 · 12일 : ₩ 680,000
+const hourLbl = (name, kind, amt) => esc(name)+' '+kind+' ₩ '+won(amt);   // 그래프 안 왼쪽 위 매출 표시 — 예: 토 평균 ₩ 968,350 · 7일 매출 ₩ 783,520
 const Y1_MAX = 120;                                   // 1번 그래프 세로축 고정 (천원)
 const Y2_MAX = 180;                                   // 2번 그래프 세로축 고정 (천원)
 /* 요일별 — 월요일을 한 주의 시작으로 본다 */
@@ -749,12 +749,12 @@ function drawSales(){
   let real, color;
   if(salesDay){
     color = '#eb6834';
-    if(wdT) wdT.innerHTML = hourLbl((+salesDay.slice(8,10))+'일', sTotal(salesDay));
+    if(wdT) wdT.innerHTML = hourLbl((+salesDay.slice(8,10))+'일', '매출', sTotal(salesDay));
     real = SALES[salesDay].map((v,i)=>{ const h = SALES_HOURS[i]; return sPart(salesDay,h) || (h<9 && v===0) ? null : v/1000 });
   } else {
     color = '#2a78d6';
     const days1 = salesWd<0 ? days : days.filter(d=>wdIdx(d)===salesWd), t = days1.reduce((a,d)=>a+sTotal(d),0);
-    if(wdT) wdT.innerHTML = hourLbl(salesWd<0 ? '전체' : WD_LAB[salesWd], days1.length?t/days1.length:0);
+    if(wdT) wdT.innerHTML = hourLbl(salesWd<0 ? '전체' : WD_LAB[salesWd], '평균', days1.length?t/days1.length:0);
     real = sHourAvg(days1).map(v=>v==null?null:v/1000);
   }
   mk('slC1',{type:'bar',data:{labels:SALES_HOURS.map(String),datasets:[{data:real.map(v=>v==null?null:Math.min(v,YM)),   // 세로축을 넘으면 맨 위까지, 금액은 실제 값
@@ -915,7 +915,7 @@ function hrDraw(){
   if(hrSel.wd!=null){
     const ds = days.filter(d=>wdIdx(d)===hrSel.wd), t = ds.reduce((a,d)=>a+sTotal(d),0);
     vals = sHourAvg(ds).map(v=>v==null?null:v/1000);
-    title = hourLbl(WD_LAB[hrSel.wd], ds.length?t/ds.length:0);
+    title = hourLbl(WD_LAB[hrSel.wd], '평균', ds.length?t/ds.length:0);
     const by = {}; ds.forEach(d=>hrWork(d).forEach(x=>{ const o = by[x.id] || (by[x.id] = { name:x.name, color:x.color, min:SALES_HOURS.map(()=>0), n:0 });
       o.n++; x.min.forEach((v,i)=>o.min[i]+=v) }));
     rows = Object.values(by).map(o=>Object.assign(o, { frac:o.min.map(v=>v/(60*ds.length)), sub:o.n+'일' }))
@@ -923,7 +923,7 @@ function hrDraw(){
   } else {
     const d = hrSel.d;
     vals = SALES[d].map((v,i)=>sPart(d,SALES_HOURS[i]) ? null : v/1000);
-    title = hourLbl((+d.slice(8,10))+'일', sTotal(d));
+    title = hourLbl((+d.slice(8,10))+'일', '매출', sTotal(d));
     rows = hrWork(d).map(x=>Object.assign(x, { frac:x.min.map(v=>v/60), sub:(Math.round(x.min.reduce((a,b)=>a+b,0)/6)/10)+'h' }));
   }
   const hrT = document.getElementById('hrT'); hrT.innerHTML = title;
