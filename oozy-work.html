@@ -148,7 +148,7 @@ button.warn{background:var(--warn);color:#fff}
 .warnlist{background:#fff6e5;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:14px;line-height:1.5}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:12px 18px;border-radius:12px;font-size:14px;z-index:60;max-width:90vw;display:none}
 .pay td,.pay th{padding:6px 4px;border-bottom:1px solid var(--line);font-size:13px;text-align:left}
-.pay.bx{border-collapse:collapse;table-layout:fixed}.pay.bx tr.calc td{font-size:11px;color:#6b625a;background:#faf8f5;line-height:1.35}.pay.bx td,.pay.bx th{font-size:12px;padding:5px 2px;word-break:keep-all}.pay.bx td,.pay.bx th{border:1px solid #9a8f84;text-align:center}.pay.bx th{background:#f1eeea}
+.pay.bx{border-collapse:collapse;table-layout:fixed}.pay.bx.px7{table-layout:auto;width:100%}.pay.bx.px7 .m{white-space:nowrap}@media (max-width:440px){.pay.bx.px7 td,.pay.bx.px7 th{font-size:11px;padding:5px 1px}}.pay.bx tr.calc td{font-size:11px;color:#6b625a;background:#faf8f5;line-height:1.35}.pay.bx td,.pay.bx th{font-size:12px;padding:5px 2px;word-break:keep-all}.pay.bx td,.pay.bx th{border:1px solid #9a8f84;text-align:center}.pay.bx th{background:#f1eeea}
 .pay{width:100%;border-collapse:collapse}
 /* 근무표 */
 .pal{position:sticky;top:0;z-index:5;background:#fff;padding:8px 0 10px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:8px}
@@ -3400,10 +3400,13 @@ async function tabPay() {
       <div class="row" style="align-items:center"><div><b style="font-size:17px">${esc(s.name)}</b> <span class="muted">${ctrLbl(s, PAY.month)}</span>${s.useBreak === false ? ' <span class="badge warn">휴게 없음</span>' : ''}${s.confirmedAt ? ' <span class="badge ok">확정</span>' : ''}${s.changed ? ' <span class="badge warn">현재 계산과 다름</span>' : ''}${s.unconfN ? ` <span class="badge warn">미확인 ${s.unconfN}건</span>` : ''}${sentAt(PAY.month, s.id) ? ` <span class="badge ok">카톡 ${mdw(sentAt(PAY.month, s.id))}</span>` : ''}</div><span style="display:flex;gap:6px;flex:0 0 auto"><button class="sm" data-slip="${s.id}">명세서</button><button class="sm pri" data-send="${s.id}">보내기</button></span></div>
       <table class="pay t6" style="margin-top:6px"><tr><th>근로일수</th><th>계약시간</th><th>근로시간</th><th>휴게시간</th><th>시급</th></tr>
       <tr><td>${s.days}일</td><td style="white-space:nowrap">${(m => m == null ? '-' : '주 ' + fmtH(m))(ctrMin(s, PAY.month))}</td><td>${fmtH(s.paid)}</td><td>${fmtH(s.brk)}</td><td>${won(s.wage)}</td></tr></table>
-      <table class="pay bx" style="margin-top:8px"><tr>${payItems(s).map(x => `<th>${x.n}</th>`).join('')}<th>주휴</th><th>월급여</th></tr>
-      <tr class="calc">${payItems(s).map(x => `<td>${x.min ? `${hrsTxt(x.min)}<br>× ${won(x.w)}` : '-'}</td>`).join('')}<td>${(n => n ? n + '주' : '-')((s.juhuWeeks || []).filter(w => w.ok).length)}</td><td>합계</td></tr>
-      <tr>${payItems(s).map(x => `<td>${x.amt ? won(x.amt) : '0원'}</td>`).join('')}<td>${won(s.juhu || 0)}${juhuWhy(s)}</td><td><b>${won(totOf(s))}</b></td></tr></table>
-      ${(s.juhuWeeks || []).length ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.6"><b>주휴수당</b><br>${juhuTxt(s).join('<br>')}</div>` : ''}
+      ${(() => { const it = payCols(s), dd = NEWM ? (s.dedTotal || 0) : null;   // 열: 기본급 · 추가 · 교육 (· 그 달에 쓴 다른 시급) · 주휴 · 월급여 · 공제(보험료) · 실지급액
+        const m = v => `<span class="m">${won(v).replace(/원$/, '')}</span>`;   // 금액 칸은 숫자만 (좁은 화면에서 한 줄로)
+        return `<table class="pay bx px7" style="margin-top:8px"><tr>${it.map(x => `<th>${x.n}</th>`).join('')}<th>주휴</th><th>월급여</th><th>공제</th><th>실지급액</th></tr>
+      <tr class="calc">${it.map(x => `<td>${x.min ? `${hrsTxt(x.min)}<br>× ${won(x.w)}` : '-'}</td>`).join('')}<td>${(n => n ? n + '주' : '-')((s.juhuWeeks || []).filter(w => w.ok).length)}</td><td>합계</td><td>${dd == null ? '-' : '보험료'}</td><td>월급여<br>− 공제</td></tr>
+      <tr>${it.map(x => `<td>${m(x.amt || 0)}</td>`).join('')}<td>${m(s.juhu || 0)}${juhuWhy(s)}</td><td>${m(totOf(s))}</td><td>${dd == null ? '-' : m(dd)}</td><td><b>${m(totOf(s) - (dd || 0))}</b></td></tr></table>
+      <div class="muted" style="font-size:11px;text-align:right;margin-top:2px">단위: 원</div>`; })()}
+      ${(s.juhuWeeks || []).length && !ctrUnder15(s) ? `<div class="muted" style="font-size:12px;margin-top:6px;line-height:1.6"><b>주휴수당</b><br>${juhuTxt(s).join('<br>')}</div>` : ''}
       ${NEWM ? (() => { const lt = s.liveTotal != null ? s.liveTotal : totOf(s), da = s.liveDed ? s.liveDedAuto : s.dedAuto, old = s.ded && s.dedAuto === undefined && s.liveDedAuto === undefined;   // old: 서버가 아직 자동 계산 전 버전
         const dv = old && !Object.values(s.liveDed || s.ded || {}).some(v => v != null) ? insAuto(lt) : (s.liveDed || s.ded || {}), ld = DED_KEYS.reduce((a, k) => a + (+dv[k] || 0), 0);
         return `<div class="dedbox" data-dedbox="${s.id}"><b>공제 (보험료)</b> <span class="badge ${da || old ? 'ok' : 'warn'}" data-dstate="${s.id}">${old ? '자동 계산 · 저장해야 명세서에 반영' : da ? '자동 계산' : '직접 입력'}</span> <span class="muted" style="font-size:12px">${PAY.month}분 · 명세서 세부내역의 공제에 들어갑니다</span>
@@ -3539,6 +3542,10 @@ const payItems = s => [
   .concat(s.evtPaid || s.evtPay ? [{ k: 'evt', n: '행사', min: s.evtPaid || 0, w: s.evtWage || s.wage, amt: s.evtPay || 0 }] : [])   // 행사: 지난 달 기록이 있을 때만
   .concat((s.cust || []).map(c => ({ k: 'w:' + c.k, n: c.n, min: c.paid || 0, w: c.wage || s.wage, amt: c.pay || 0 })))             // 이름 정한 시급 종류
   .concat([{ k: 'ot', n: '추가', min: s.otPaid || 0, w: s.otWage || s.wage, amt: s.otPay || 0 }]);
+// 급여 탭 표의 열: 기본급 · 추가 · 교육은 늘 보이고, 행사·이름 정한 시급은 그 달에 쓴 경우에만
+const payCols = s => { const it = payItems(s), by = k => it.find(x => x.k === k);
+  return [by('base'), by('ot'), by('edu')].concat(it.filter(x => !['base', 'ot', 'edu'].includes(x.k) && (x.min || x.amt))); };
+const ctrUnder15 = s => { const m = ctrMin(s, PAY.month); return m != null && m <= 15 * 60; };   // 주 계약시간 15시간 이하 → 주휴수당 계산 내용 감춤
 const kindOf = x => x.kind || (x.ot ? 'ot' : 'base');
 const baseOf = s => s.basePay != null ? s.basePay : s.pay;          // 기본급 (추가근무수당 제외)
 const totOf = s => s.payTotal != null ? s.payTotal : s.pay;          // 월 급여 = 기본급 + 주휴수당 (예전 확정본은 기본급만)
