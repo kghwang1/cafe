@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.65">
+<meta name="app-version" content="2026-12-19.66">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.65';
+const APP_VERSION = '2026-12-19.66';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1431,9 +1431,12 @@ async function api(path, body){
 }
 const todayK = () => isoOf(new Date());
 /* 지출 기본 항목 — 모든 달에 빈 칸으로 먼저 나온다 (이미 적은 같은 이름은 그 금액 그대로, 띄어쓰기 무시) */
-const EX_DEF = ['카드수수료','인터넷','세콤','기타재료'];
+const EX_DEF = ['카드수수료','인터넷','세콤','로얄티','세무비','음악사용료','기타재료'];
+const EX_LAST = '기타재료';                                   // 늘 맨 마지막 (따로 추가한 항목은 그 앞)
+const exOrder = names => names.filter(n=>n!==EX_LAST).concat(names.indexOf(EX_LAST)>=0 ? [EX_LAST] : []);
 const exKey = n => String(n||'').replace(/\s+/g,'');
-const exWithDef = ex => { ex = (ex||[]).slice(); const out = EX_DEF.map(n=>{ const i = ex.findIndex(x=>exKey(x.name)===exKey(n)); return i<0 ? {name:n, amt:0} : ex.splice(i,1)[0] }); return out.concat(ex) };
+const exWithDef = ex => { ex = (ex||[]).slice(); const out = EX_DEF.map(n=>{ const i = ex.findIndex(x=>exKey(x.name)===exKey(n)); return i<0 ? {name:n, amt:0} : ex.splice(i,1)[0] });
+  const last = out.pop(); return out.concat(ex, [last]) };   // 기본 항목 → 따로 추가한 항목 → 기타재료
 let costMon = '', COST = null, costBusy = false, costDirty = false;
 function costMonths(){
   const s = new Set(sMonths().filter(m=>m!=='ALL')); s.add(todayK().slice(0,7));
@@ -1585,8 +1588,9 @@ function bindCost(){
   ['cElec','cWater'].forEach(id=>{ document.getElementById(id+'Auto').onclick = () => { COST.data = Object.assign({}, COST.data, costCollect()); COST.data[id==='cElec'?'elec':'water'] = null; costDirty = true; render() } });
   document.getElementById('cVatAuto').onclick = () => { const i=document.getElementById('cVat'); i.dataset.auto='1';
     document.getElementById('cVatH').textContent='매출의 10% 자동'; document.getElementById('cVatAuto').style.display='none'; costDirty = true; costCalc(); };
-  document.getElementById('cAdd').onclick = () => { COST.data = Object.assign({}, COST.data, costCollect()); COST.data.extra = COST.data.extra.concat([{name:'',amt:0}]); costDirty = true; render();
-    const ns = document.querySelectorAll('[data-exn]'); if(ns.length) ns[ns.length-1].focus(); };
+  document.getElementById('cAdd').onclick = () => { COST.data = Object.assign({}, COST.data, costCollect()); const ex = COST.data.extra.slice(), li = ex.findIndex(x=>exKey(x.name)===exKey(EX_LAST)), at = li<0 ? ex.length : li;
+    ex.splice(at, 0, {name:'',amt:0}); COST.data.extra = ex; costDirty = true; render();   // 새 항목은 기타재료 바로 위
+    const ns = document.querySelectorAll('[data-exn]'); if(ns[at]) ns[at].focus(); };
   document.querySelectorAll('[data-exdel]').forEach(b=>b.onclick=()=>{ COST.data = Object.assign({}, COST.data, costCollect()); COST.data.extra.splice(+b.dataset.exdel,1); costDirty = true; render(); });
   document.getElementById('cSave').onclick = async () => {
     const b = document.getElementById('cSave'), msg = document.getElementById('cMsg'); b.disabled = true; msg.textContent = '저장 중...';
@@ -1617,7 +1621,7 @@ function totDraw(){                              // 누계 — 월별 지출을 
   const cv = document.getElementById('tC1'); if(!cv || !TOT) return;
   salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts = [];
   const rows = TOT.rows.map(totCalc);
-  const exNames = EX_DEF.slice(); rows.forEach(r=>{ if(!r.err) Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) }) });
+  let exNames = EX_DEF.slice(); rows.forEach(r=>{ if(!r.err) Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) }) }); exNames = exOrder(exNames);
   const items = [['본사 주문',r=>r.hq],['급여',r=>r.pay],['월세',r=>r.rent],['전기세',r=>r.elec],['수도세',r=>r.water],['부가가치세',r=>r.vat]]
     .concat(exNames.map(n=>[n, r=>r.extra[n]||0]));
   const COL = ['#2a78d6','#1baf7a','#eda100','#e34948','#0e8fa8','#6250d6','#eb6834','#8a5a2b','#c2417a','#4b7f2f','#7a7a7a'];
@@ -1651,7 +1655,7 @@ function vTotal(){
     <span class="hint" style="margin:0">연간 누계 · 달별</span></div>`;
   if(!TOT || TOT.year!==totYear || !UTIL) return head + '<div class="card"><p class="hint" style="margin:0">불러오는 중...</p></div>';
   const rows = TOT.rows.map(totCalc), ok = rows.filter(r=>!r.err);
-  const exNames = EX_DEF.slice(); ok.forEach(r=>Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) }));
+  let exNames = EX_DEF.slice(); ok.forEach(r=>Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) })); exNames = exOrder(exNames);
   const sum = f => ok.reduce((a,r)=>a+(f(r)||0),0);
   const kw = v => (v<0?'−':'')+'₩ '+chun(Math.abs(v));                                              // 천원 단위 — 예: ₩ 2,346
   const pct = (v, base) => `<span class="pc">${base ? '('+Math.round(v/base*100)+'%)' : ''}</span>`;   // 그 달(누계는 그 해) 매출 대비 — 반올림한 정수
