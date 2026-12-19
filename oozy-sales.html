@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.27">
+<meta name="app-version" content="2026-12-19.28">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.27';
+const APP_VERSION = '2026-12-19.28';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -654,7 +654,7 @@ function anDayTable(days, label){
   const s=days.reduce((a,d)=>a+sTotal(d),0); let hi=days[0], lo=days[0];
   days.forEach(d=>{ if(sTotal(d)>sTotal(hi)) hi=d; if(sTotal(d)<sTotal(lo)) lo=d });
   return `<div class="scroll"><table class="ws"><thead><tr><th class="nw">기간</th><th class="nw">최고</th><th class="nw">최저</th><th class="n nw">평균</th></tr></thead><tbody>
-    <tr><td class="nw">${label}<br><span class="hint" style="margin:0">${days.length}일</span></td><td class="nw in">${dl(hi)}</td><td class="nw out">${days.length>1?dl(lo):'-'}</td><td class="n nw"><b>${won(s/days.length)}</b></td></tr>
+    <tr><td class="nw">${days.length}일</td><td class="nw in">${dl(hi)}</td><td class="nw out">${days.length>1?dl(lo):'-'}</td><td class="n nw"><b>${won(s/days.length)}</b></td></tr>
   </tbody></table></div>`;
 }
 function anWdTable(days, label){
