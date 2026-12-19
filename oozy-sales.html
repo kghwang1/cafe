@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.30">
+<meta name="app-version" content="2026-12-19.31">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.30';
+const APP_VERSION = '2026-12-19.31';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -828,7 +828,7 @@ const HR_Y_MAX = HOUR_Y_MAX;                              // 인적분석 1번 �
 const HR_STAFF_STYLE = {
   '이서연': { bg:'#1baf7a', bd:'#1baf7a' },                 // 녹색
   '이니나': { bg:'rgba(0,0,0,0)', bd:'#000000' },           // 바탕 투명 · 테두리 검정
-  '신혜라': { bg:'rgba(0,0,0,0)', bd:'#c62828' }            // 바탕 투명 · 테두리 붉은색
+  '신혜라': { bg:'#c8913b', bd:'#c8913b' }                 // 황토색
 };
 const hrSt = o => HR_STAFF_STYLE[String(o.name||'').trim()] || { bg:o.color, bd:o.color };
 let hrMon = '', hrSel = null, HR = null, hrBusy = false, hrCharts = [];
@@ -862,10 +862,10 @@ function hrShare(days){
   const out = {}; let none = 0;
   days.forEach(d=>{ const ws = hrWork(d), j = wdIdx(d);
     SALES[d].forEach((v,i)=>{ if(!v) return;
-      const tm = ws.reduce((a,x)=>a+x.min[i],0); if(!tm){ none += v; return }
-      ws.forEach(x=>{ if(!x.min[i]) return;
+      const on = ws.filter(x=>x.min[i]>0); if(!on.length){ none += v; return }      // 그 시간에 일한 직원끼리 똑같이 나눔 (2명이면 반반)
+      on.forEach(x=>{
         const o = out[x.id] || (out[x.id] = { name:x.name, color:x.color, wd:[0,0,0,0,0,0,0], tot:0, min:0 });
-        const g = v * x.min[i] / tm; o.wd[j] += g; o.tot += g }) });
+        const g = v / on.length; o.wd[j] += g; o.tot += g }) });
     ws.forEach(x=>{ const o = out[x.id]; if(o) o.min += x.min.reduce((a,b)=>a+b,0) });
   });
   return { list:Object.values(out).sort((a,b)=>b.tot-a.tot), none };
@@ -888,10 +888,10 @@ function vStaff(){
     <p class="hint no-print" style="margin:0 0 8px">날짜를 누르면 그 날, 맨 위 요일을 누르면 그 요일 평균을 봅니다. 옆 숫자는 그 날 순매출·요일 하루 평균(만원)입니다.</p>
     <div style="position:relative;height:192px;margin-top:8px"><canvas id="hrC1"></canvas><div id="hrT" class="slv"></div></div>
     <div id="hrTl" class="hrtl"></div>${msg}</div>
-  <div class="card"><h2>2. ${ml} 직원별 매출 <span class="hint" style="display:inline">천원 · 요일별 합계</span></h2>
+  <div class="card"><h2>2. ${ml} 직원별 매출 <span class="hint" style="display:inline">천원 · 요일별 누적</span></h2>
     <div style="position:relative;height:280px;margin-top:6px"><canvas id="hrC2"></canvas></div>
     <div id="hrTb"></div>
-    <p class="hint" style="margin:8px 0 0">시간마다 그 시간 매출을 그때 일한 직원끼리 나눠 더했습니다. 두 명이 한 시간 내내 함께 일하면 반씩, 한 명이 일부만 일했으면 일한 분(分)만큼 나눕니다. 근무 기록이 없는 시간의 매출은 "기록 없음"으로 따로 셉니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">시간마다 그 시간 매출을 그때 일한 직원끼리 똑같이 나눠 더했습니다 (2명이면 반반, 3명이면 3분의 1씩). 근무시간이 많은 직원이 막대 위쪽에 쌓입니다. 근무 기록이 없는 시간의 매출은 "기록 없음"으로 따로 셉니다.</p></div>
   ${hrPayCard(ml)}`;
 }
 /* 3번 급여 — 근무관리(근무·급여)의 그 달 급여 계산: 확정한 직원은 확정 금액, 나머지는 지금 기록으로 */
@@ -973,10 +973,10 @@ function hrDraw(){
   if(!ok){ tb.innerHTML = ''; return }
   const sh = hrShare(days);
   hrCharts.push(new Chart(document.getElementById('hrC2'), { type:'bar',
-    data:{ labels:WD_LAB, datasets: sh.list.map(o=>{ const st = hrSt(o); return { label:o.name, data:o.wd.map(v=>v/1000), backgroundColor:st.bg, borderColor:st.bd, borderWidth:st.bg===st.bd?0:2, borderRadius:3, maxBarThickness:18 } }) },
+    data:{ labels:WD_LAB, datasets: sh.list.slice().sort((a,b)=>a.min-b.min).map(o=>{ const st = hrSt(o); return { label:o.name, data:o.wd.map(v=>v/1000), backgroundColor:st.bg, borderColor:st.bd, borderWidth:st.bg===st.bd?0:2, borderRadius:0, maxBarThickness:34 } }) },
     options:{ responsive:true, maintainAspectRatio:false, animation:false,
       plugins:{ legend:{display:false}, tooltip:{ callbacks:{ title:it=>it[0].label+'요일', label:c=>c.dataset.label+' '+kWon(c.parsed.y) } } },
-      scales:{ x:{grid:{display:false},ticks:{font:{size:12}}}, y:{beginAtZero:true,grid:{color:'#e6e4de'},ticks:{font:{size:11}}} } } }));
+      scales:{ x:{stacked:true,grid:{display:false},ticks:{font:{size:12}}}, y:{stacked:true,beginAtZero:true,grid:{color:'#e6e4de'},ticks:{font:{size:11}}} } } }));   // 요일마다 한 막대에 직원별로 쌓음
   const all = sh.list.reduce((a,o)=>a+o.tot,0) + sh.none;
   tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">매출</th><th class="n">시간당</th></tr></thead><tbody>
     ${sh.list.map(o=>`<tr><td class="nw"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;background:${hrSt(o).bg};border:2px solid ${hrSt(o).bd};margin-right:6px"></span>${esc(o.name)}</td>
