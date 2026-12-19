@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.68">
+<meta name="app-version" content="2026-12-19.69">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.68';
+const APP_VERSION = '2026-12-19.69';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -666,7 +666,7 @@ function vSales(){
   <div class="card"><h2>2. ${sMonLabel(mon)} 요일별 순매출 <span class="hint" style="display:inline">천원</span></h2>
     <div style="position:relative;height:260px;margin-top:4px"><canvas id="slC4"></canvas></div>
     <div id="slLg4" class="wklg"></div>
-    <p class="hint" style="margin:8px 0 0">그래프의 요일 아래 숫자는 ${sMonLabel(mon)} 요일 평균 매출(천원단위)이고, 회색 점선은 전달의 요일별 평균입니다.<br>주별 금액은 천원단위이고, ( )는 전달 주별 매출과 비교입니다.</p></div>
+    <p class="hint" style="margin:8px 0 0">그래프의 요일 아래 숫자는 ${sMonLabel(mon)} 요일 평균 매출(천원단위)이고, 회색 점선은 전달의 요일별 평균입니다.<br>주별 금액은 천원단위이고, ( )는 전달 같은 번째 주에서 같은 요일만 골라 더한 매출과 비교입니다.</p></div>
   <div class="card"><h2>분석</h2>
     <h3 style="font-size:14px;margin:12px 0 6px">일별 <span class="hint" style="display:inline">${sMonLabel(mon)}</span></h3>${anDayTable(days, sMonLabel(mon))}
     <h3 style="font-size:14px;margin:18px 0 6px">월별 <span class="hint" style="display:inline">금액 천원 · 위 기간 선택과 상관없이 전체 달</span></h3>${anMonTable()}
@@ -822,10 +822,10 @@ function drawSales(){
     const lg4 = document.getElementById('slLg4');
     if(lg4) lg4.innerHTML = wk.slice().reverse().concat([{k:cw,col:'#2a78d6',bar:1}]).map(x=>{   // 1주부터 차례로, 이번 주(막대)는 맨 끝
         const ds = wDays(x.k), t = ds.reduce((s,d)=>s+sTotal(d),0);
-        // 전달 증감 — 전달의 같은 번째 주 매출 합계와 비교 (일수 상관없이 주 합계끼리, 전달에 든 날만). 천원
+        // 전달 증감 — 전달 같은 번째 주(월~일, 날짜·달 경계 무시)에서 이번 주에 기록된 요일만 골라 합계 비교. 천원
         let dl = '', pn = null;
         if(mon!=='ALL'){ const pm = prevMonK(mon), pk = monWeeks(pm)[monWeeks(mon).indexOf(x.k)];
-          if(pk){ const pds = [0,1,2,3,4,5,6].map(j=>dayOfWeek(pk,j)).filter(d=>d.slice(0,7)===pm && SALES[d]), pt = pds.reduce((s,d)=>s+sTotal(d),0); pn = pds.length;
+          if(pk){ const pds = ds.map(d=>dayOfWeek(pk, wdIdx(d))).filter(d=>SALES[d]), pt = pds.reduce((s,d)=>s+sTotal(d),0); pn = pds.length;
             if(pt){ const g = Math.floor(t/1000) - Math.floor(pt/1000);
               dl = `<span class="${g<0?'out':g>0?'in':''}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` } } }
         return `<span class="sw" style="${x.bar?'border:2px solid '+x.col:'background:'+x.col}"></span>`
