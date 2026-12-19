@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.70">
+<meta name="app-version" content="2026-12-20.1">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -399,7 +399,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 .wklg .sw{width:12px;height:12px;border-radius:2px;box-sizing:border-box}
 .wklg .wn{font-weight:700;white-space:nowrap}
 .wklg .wp,.wklg .wd{white-space:nowrap;color:var(--ink2)}
-@media(max-width:420px){.wklg .wd small{display:block;line-height:1.1}}   /* 좁은 화면 — (전달 N일)은 아랫줄 */
+@media(max-width:420px){.wklg{gap:5px 4px;font-size:12.5px}.wklg .wg{font-size:11px}.wklg .wp{font-size:11.5px}.wklg .sw{width:10px}}   /* 좁은 화면 — 한 줄에 들어가게 */
 .wklg .sw.dash{width:18px;height:0;border-top:2.5px dashed #9aa0a8;border-radius:0}   /* 전달 평균 — 점선 */
 .wklg .wg{text-align:right;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .wklg .wa{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.70';
+const APP_VERSION = '2026-12-20.1';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -827,7 +827,7 @@ function drawSales(){
         if(mon!=='ALL'){ const pm = prevMonK(mon), pk = monWeeks(pm)[monWeeks(mon).indexOf(x.k)];
           if(pk){ const pds = ds.map(d=>dayOfWeek(pk, wdIdx(d))).filter(d=>SALES[d]), pt = pds.reduce((s,d)=>s+sTotal(d),0); pn = pds.length;
             if(pt){ const g = Math.floor(t/1000) - Math.floor(pt/1000);
-              dl = `<span class="${g<0?'out':g>0?'in':''}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` } } }
+              dl = `<span class="${g<0?'out':g>0?'in':''}">(전달대비 ${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` } } }
         return `<span class="sw" style="${x.bar?'border:2px solid '+x.col:'background:'+x.col}"></span>`
           + `<span class="wn">${esc(relName(x.k).replace('(이번 주)',''))}</span><span class="wp">${wSpan(x.k)}</span>`
           + `<span class="wd">${ds.length}일</span><span class="wa">₩ ${chun(t)}</span><span class="wg">${dl}</span>` }).join('');
