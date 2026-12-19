@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.64">
+<meta name="app-version" content="2026-12-19.65">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.64';
+const APP_VERSION = '2026-12-19.65';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -880,7 +880,8 @@ const HR_Y_MAX = HOUR_Y_MAX;                              // 인적분석 1번 �
 const HR_STAFF_STYLE = {
   '윤서영': { bg:'#7e57c2', bd:'#7e57c2' },                 // 보라색
   '윤성영': { bg:'#7e57c2', bd:'#7e57c2' },                 // 보라색 (이름을 이렇게 적어 둔 경우)
-  '신혜라': { bg:'#f2c230', bd:'#f2c230' },                 // 노랑색
+  '신혜라': { bg:'#f2c230', bd:'#f2c230' },
+  '천유화': { bg:'#f2c230', bd:'#f2c230' },                 // 노랑색
   '이니나': { bg:'#9e9e9e', bd:'#9e9e9e' },                 // 회색
   '이서연': { bg:'#1baf7a', bd:'#1baf7a' }                  // 초록색
 };
