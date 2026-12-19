@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-20.4">
+<meta name="app-version" content="2026-12-20.5">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -417,7 +417,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-20.4';
+const APP_VERSION = '2026-12-20.5';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -976,10 +976,10 @@ function hrPayCard(ml){
   const sh = hrShare(hrDays()), salesOf = {}; sh.list.forEach(o=>salesOf[o.id]=o.tot);              // 매출 대비 = 급여 ÷ 그 직원 매출 (2번 직원별 매출)
   const ratio = (p, sv) => sv ? Math.round(p/sv*100)+'%' : '-';
   const tS = list.reduce((a,x)=>a+(salesOf[x.id]||0),0);
-  return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간/주당근무</th><th class="n">급여</th><th class="n">매출 대비</th></tr></thead><tbody>
+  return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간/주당근무</th><th class="n">실지급액</th><th class="n">매출 대비</th></tr></thead><tbody>
     ${list.map(x=>`<tr><td class="nw">${hrDot(x)}${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}/${perWk(x)}</td><td class="n"><b>₩ ${won(amt(x))}</b></td><td class="n">${ratio(amt(x), salesOf[x.id])}</td></tr>`).join('')}
     <tr class="sub"><td>합계</td><td class="n">${tD}</td><td class="n">${hrs(tM)}</td><td class="n">₩ ${won(tP)}</td><td class="n">${ratio(tP, tS)}</td></tr></tbody></table>
-    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 근로시간을 실제로 일한 주 수(월요일 시작)로 나눈 값입니다. 급여는 <b>실지급액</b>(기본급·추가근무·주휴수당을 더한 뒤 보험료 공제를 뺀 금액, 근무·급여 명세서의 실지급액과 같음)입니다. 매출 대비는 급여를 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 근로시간을 실제로 일한 주 수(월요일 시작)로 나눈 값입니다. 실지급액은 기본급·추가근무·주휴수당을 더한 뒤 보험료 공제를 뺀 금액으로, 근무·급여 명세서의 실지급액과 같습니다. 매출 대비는 실지급액을 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
 }
 function hrCal(days){
   const box = document.getElementById('hrCal'); if(!box) return;
