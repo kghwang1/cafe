@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-19.29">
+<meta name="app-version" content="2026-12-19.30">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,7 +406,7 @@ td .pc{display:block;font-size:11px;font-weight:400;color:var(--mute);line-heigh
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-19.29';
+const APP_VERSION = '2026-12-19.30';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -978,11 +978,11 @@ function hrDraw(){
       plugins:{ legend:{display:false}, tooltip:{ callbacks:{ title:it=>it[0].label+'요일', label:c=>c.dataset.label+' '+kWon(c.parsed.y) } } },
       scales:{ x:{grid:{display:false},ticks:{font:{size:12}}}, y:{beginAtZero:true,grid:{color:'#e6e4de'},ticks:{font:{size:11}}} } } }));
   const all = sh.list.reduce((a,o)=>a+o.tot,0) + sh.none;
-  tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">나눈 매출</th><th class="n">시간당</th></tr></thead><tbody>
+  tb.innerHTML = `<table class="ws" style="margin-top:12px"><thead><tr><th class="nw">직원</th><th class="n">근무</th><th class="n">매출</th><th class="n">시간당</th></tr></thead><tbody>
     ${sh.list.map(o=>`<tr><td class="nw"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;background:${hrSt(o).bg};border:2px solid ${hrSt(o).bd};margin-right:6px"></span>${esc(o.name)}</td>
-      <td class="n">${(Math.round(o.min/6)/10)}h</td><td class="n"><b>${won(o.tot)}</b><span class="hint" style="margin:0"> ${all?Math.round(o.tot/all*100):0}%</span></td><td class="n">${o.min?won(o.tot/(o.min/60)):'-'}</td></tr>`).join('')}
-    ${sh.none?`<tr><td class="nw hint" style="margin:0">기록 없음</td><td></td><td class="n">${won(sh.none)}<span class="hint" style="margin:0"> ${Math.round(sh.none/all*100)}%</span></td><td></td></tr>`:''}
-    <tr class="sub"><td>합계</td><td></td><td class="n">${won(all)}</td><td></td></tr></tbody></table>`;
+      <td class="n">${(Math.round(o.min/6)/10)}h</td><td class="n"><b>₩ ${won(o.tot)}</b><span class="hint" style="margin:0"> ${all?Math.round(o.tot/all*100):0}%</span></td><td class="n">${o.min?'₩ '+won(o.tot/(o.min/60)):'-'}</td></tr>`).join('')}
+    ${sh.none?`<tr><td class="nw hint" style="margin:0">기록 없음</td><td></td><td class="n">₩ ${won(sh.none)}<span class="hint" style="margin:0"> ${Math.round(sh.none/all*100)}%</span></td><td></td></tr>`:''}
+    <tr class="sub"><td>합계</td><td></td><td class="n">₩ ${won(all)}</td><td></td></tr></tbody></table>`;
 }
 function bindStaff(){
   const sel = document.getElementById('hrMon');
