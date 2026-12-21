@@ -9,6 +9,8 @@
 // 2026-11-06 : 재고 품목 정리 — 32oz 아이스컵, 아이스컵·컵홀더 크기별, 빨대 대/소, 유산지 (기존 매장은 한 번만 자동 반영)
 // 2026-11-07 : 유산지를 각대봉투 다음으로 이동
 // 2026-11-07 : 재고 품목 이동(/stock/item/move, to=끌어서 옮긴 자리)
+// 2026-12-21 : 수도요금 달마다 납부 완료 표시(paid·paidAt) — 화면에서 잠금
+// 2026-12-21 : 수도요금 고지서 사진(/water/img, settings 'wimg:YYYY-MM') — 납부 완료한 달은 바꿀 수 없음
 // 2026-11-24 : 전기요금(/elec) 고지서 기록, 지출분석 전기세·수도세 비우면 null(자동)
 // 2026-11-21 : 수도요금 나누기(/water) — 달마다 교촌 계기값(읽은 날짜 rd)·고지서 사용기간·사용량·금액 저장
 // 2026-11-10 : 근무 구분 '식사' (휴게를 명세서에 '식사시간 N분'으로 표시)
@@ -855,18 +857,40 @@ async function route(req, env) {
     if (p === '/water' && m === 'GET') {
       const rs = (await env.DB.prepare("SELECT k, v FROM settings WHERE k LIKE 'water:%'").all()).results || [];
       const list = {}; for (const r of rs) { try { list[r.k.slice(6)] = JSON.parse(r.v); } catch (e) { } }
-      return json({ list });
+      const imgs = ((await env.DB.prepare("SELECT k FROM settings WHERE k LIKE 'wimg:%'").all()).results || []).map(r => r.k.slice(5));   // 고지서 사진이 있는 달
+      return json({ list, imgs });
+    }
+    if (p === '/water/img' && m === 'GET') {                       // 고지서 사진 한 장 (달마다)
+      const month = String(url.searchParams.get('month') || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(month)) return err('month=YYYY-MM 형식이 필요합니다.');
+      const r = await env.DB.prepare('SELECT v FROM settings WHERE k=?').bind('wimg:' + month).first();
+      return r ? json({ month, data: r.v }) : err('사진이 없습니다.', 404);
+    }
+    if (p === '/water/img' && m === 'POST') {                      // 사진 올리기 / 지우기 (b.del)
+      const month = String(b.month || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(month)) return err('month=YYYY-MM 형식이 필요합니다.');
+      const key = 'wimg:' + month;
+      const rec = await env.DB.prepare('SELECT v FROM settings WHERE k=?').bind('water:' + month).first();
+      let o = {}; try { o = rec ? JSON.parse(rec.v) : {}; } catch (e) { }
+      if (o.paid) return err('납부 완료된 달은 사진을 바꿀 수 없습니다. 납부 완료 체크를 먼저 푸세요.', 409);
+      if (b.del) { await env.DB.prepare('DELETE FROM settings WHERE k=?').bind(key).run(); return json({ ok: true }); }
+      const d = String(b.data || '');
+      if (!/^data:image\/(jpeg|png|webp);base64,/.test(d)) return err('사진 형식이 올바르지 않습니다.');
+      if (d.length > 1500000) return err('사진이 너무 큽니다. 다시 찍어 올려 주세요.');
+      await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(key, d).run();
+      return json({ ok: true, at: now });
     }
     if (p === '/water' && m === 'POST') {
       const month = String(b.month || '').trim();
       if (!/^\d{4}-\d{2}$/.test(month)) return err('month=YYYY-MM 형식이 필요합니다.');
       const key = 'water:' + month;
-      if (b.del) { await env.DB.prepare('DELETE FROM settings WHERE k=?').bind(key).run(); return json({ ok: true }); }
+      if (b.del) { await env.DB.batch([env.DB.prepare('DELETE FROM settings WHERE k=?').bind(key), env.DB.prepare('DELETE FROM settings WHERE k=?').bind('wimg:' + month)]); return json({ ok: true }); }   // 기록을 지우면 사진도
       const d = b.data || {};
       const num = v => { if (v === '' || v == null) return null; const n = Math.round(+String(v).replace(/[^\d.]/g, '')); return Number.isFinite(n) && n >= 0 ? Math.min(n, 1e10) : null; };
       const day = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
       const f = num(d.f);
-      const data = { rd: day(d.rd), d1: day(d.d1), d2: day(d.d2), q: num(d.q) || 0, t: num(d.t) || 0, f: f == null ? 3000 : f, meter: num(d.meter), prev: num(d.prev), at: now };
+      const data = { rd: day(d.rd), d1: day(d.d1), d2: day(d.d2), q: num(d.q) || 0, t: num(d.t) || 0, f: f == null ? 3000 : f, meter: num(d.meter), prev: num(d.prev), paid: d.paid ? 1 : 0, at: now };
+      if (data.paid) { const old = await env.DB.prepare('SELECT v FROM settings WHERE k=?').bind(key).first(); let o = {}; try { o = old ? JSON.parse(old.v) : {}; } catch (e) { } data.paidAt = o.paid && o.paidAt ? o.paidAt : now; }   // 납부 완료 표시 (화면에서 잠금)
       await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(key, JSON.stringify(data)).run();
       return json({ ok: true, data });
     }

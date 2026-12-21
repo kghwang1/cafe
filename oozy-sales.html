@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-20.8">
+<meta name="app-version" content="2026-12-21.3">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -101,6 +101,11 @@ input.n{text-align:right;font-variant-numeric:tabular-nums}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dashed var(--line)}
 .kv b{font-variant-numeric:tabular-nums}
 .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.wmg{display:grid;grid-template-columns:1fr 1fr .8fr;gap:8px;margin-top:10px}
+.wmg>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wmg label{font-size:12.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.wmg .wmv{padding:5px 2px;font-size:14px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.wper{display:flex;align-items:center;gap:6px;margin-top:5px}.wper input{flex:1;min-width:0}.wper span{color:var(--mute);flex:none}
 table.wbill{font-size:12px}table.wbill th,table.wbill td{padding:6px 3px}table.wbill td:first-child{white-space:nowrap}table.wbill td:last-child,table.wbill th:last-child{padding-right:0}
 .note{background:var(--accent-l);border-left:3px solid var(--accent);padding:10px 13px;border-radius:0 8px 8px 0;font-size:12.5px;color:#26493f;margin-bottom:14px}
 .note.w{background:var(--warn-bg);border-color:var(--warn);color:#7a4f13}
@@ -417,7 +422,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-20.8';
+const APP_VERSION = '2026-12-21.3';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1174,35 +1179,43 @@ function vWater(){
   const ms = wMonths(); if(ms.indexOf(watMon)<0) watMon = ms.indexOf(todayK().slice(0,7))>=0 ? todayK().slice(0,7) : ms[0];
   const head = `<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     <b>기록 달</b>
-    <select id="wMon" style="width:auto;min-width:150px;font-size:15px">${ms.map(m=>`<option value="${m}" ${m===watMon?'selected':''}>${wMonLab(m)}${WAT&&WAT.list&&WAT.list[m]?' ✓':''}</option>`).join('')}</select>
-    ${WAT && !WAT.err ? `<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="hint" style="margin:0" id="wMsg">${esc(watMsg)}</span><button class="btn" id="wSave">저장</button></span>` : ''}</div>`;
+    <select id="wMon" style="width:auto;min-width:150px;font-size:15px">${ms.map(m=>`<option value="${m}" ${m===watMon?'selected':''}>${wMonLab(m)}${WAT&&WAT.list&&WAT.list[m]?(WAT.list[m].paid?' · 납부':' ✓'):''}</option>`).join('')}</select>
+    ${WAT && !WAT.err ? (()=>{ const rec = WAT.list && WAT.list[watMon], paid = !!(rec && rec.paid);
+      return `<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="hint" style="margin:0" id="wMsg">${esc(watMsg)}</span>
+      ${rec ? `<label style="display:flex;align-items:center;gap:5px;font-weight:700;cursor:pointer;${paid?'color:var(--in)':''}"><input type="checkbox" id="wPaid" ${paid?'checked':''} style="width:18px;height:18px">납부 완료</label>` : ''}
+      <button class="btn" id="wSave" ${paid?'disabled style="opacity:.4"':''}>저장</button></span>` })() : ''}</div>`;
   if(!WAT) return head+'<div class="card"><p class="hint" style="margin:0">불러오는 중...</p></div>';
   if(WAT.err) return head+`<div class="card"><p class="out" style="margin:0 0 10px">${esc(WAT.err)}</p>
     ${/알 수 없는 요청|404/.test(WAT.err)?'<p class="hint">수도요금 저장 기능이 아직 서버에 없습니다. Cloudflare의 oozy-work에 새 worker.js를 배포해 주세요.</p>':''}
     <button class="btn g sm" id="wRetry">다시 불러오기</button></div>`;
   const r = wRecOf(watMon), pk = wPrevKey(watMon), pr = pk ? WAT.list[pk] : null, cur = wM(watMon);
-  const prevRow = pr && pr.meter!=null
-    ? `<td class="n" id="wPrevV" data-v="${pr.meter}"><b>${tnum(pr.meter)}</b><br><span class="hint" style="margin:0">${wMonLab(pk)} 기록${pr.rd?' · '+wMD(pr.rd)+' 읽음':''}</span></td>`
-    : `<td><input type="text" class="n" inputmode="numeric" id="wPrev" value="${tnum(r.prev)}" placeholder="지난달 계기값"><span class="hint" style="margin:0">지난 기록이 없어 직접 넣기</span></td>`;
-  return head + `<div class="card"><h2>1. ${W_A} 계량기 <span class="hint" style="display:inline">${cur} 기록</span></h2>
-    <p class="hint">${W_A} 수도계량기를 한 달에 한 번 읽어 넣으세요. 이번 달 값에서 지난달 값을 빼서 ${W_A}의 한 달 사용량을 구합니다.</p>
+  const pmLab = wM(pk || wMonAdd(watMon,-1)), bm = wMonAdd(watMon,1), billLab = bm.slice(2,4)+'년 '+(+bm.slice(5,7))+'월';
+  const prevCell = pr && pr.meter!=null
+    ? `<div id="wPrevV" data-v="${pr.meter}" class="wmv"><b>${tnum(pr.meter)}</b></div><span class="hint" style="margin:0;font-size:11px">${pr.rd?wMD(pr.rd)+' 읽음':wMonLab(pk)+' 기록'}</span>`
+    : `<input type="text" class="n" inputmode="numeric" id="wPrev" value="${tnum(r.prev)}" placeholder="직접 넣기">`;
+  const locked = !!(WAT.list[watMon] && WAT.list[watMon].paid);
+  return head + (locked ? `<div class="note">${wMonLab(watMon)}은 <b>납부 완료</b>된 달이라 고칠 수 없습니다. 고치려면 위의 <b>납부 완료</b> 체크를 푸세요.${WAT.list[watMon].paidAt?' <span class="hint" style="margin:0">('+new Date(WAT.list[watMon].paidAt).toLocaleDateString('ko-KR')+' 체크)</span>':''}</div>` : '') + `<div class="card"><h2>1. ${W_A} 계량기 <span class="hint" style="display:inline">${cur} 기록</span></h2>
+    <p class="hint">${W_A} 수도계량기를 한 달에 한 번 읽어 넣으세요. ${cur} 계기값에서 ${pmLab} 계기값을 빼서 ${W_A}의 한 달 사용량을 구합니다.</p>
     <table><tbody>
-      <tr><td style="width:46%">읽은 날짜</td><td><input type="date" id="wRd" value="${esc(r.rd||'')}"></td></tr>
-      <tr><td><b>이번 달 계기값</b><br><span class="hint" style="margin:0">${cur} · 직접 읽은 값</span></td><td><input type="text" class="n" inputmode="numeric" id="wM" value="${tnum(r.meter)}" placeholder="계량기 숫자"></td></tr>
-      <tr><td>지난달 계기값<br><span class="hint" style="margin:0">${pk?wM(pk):wM(wMonAdd(watMon,-1))}</span></td>${prevRow}</tr>
-      <tr class="sub"><td>${W_A} 한 달 사용량</td><td class="n" id="wA">-</td></tr>
-    </tbody></table></div>
-  <div class="card"><h2>2. 상수도 고지서 <span class="hint" style="display:inline">${W_A} + ${W_B} 합계</span></h2>
+      <tr><td style="width:34%">읽은 날짜</td><td><input type="date" id="wRd" value="${esc(r.rd||'')}"></td></tr>
+    </tbody></table>
+    <div class="wmg">
+      <div><label for="wM">${cur} 계기값</label><input type="text" class="n" inputmode="numeric" id="wM" value="${tnum(r.meter)}" placeholder="계량기 숫자"></div>
+      <div><label${pr && pr.meter!=null?'':' for="wPrev"'}>${pmLab} 계기값</label>${prevCell}</div>
+      <div><label>사용량</label><div class="wmv" id="wA">-</div></div>
+    </div></div>
+  <div class="card"><h2>2. ${billLab} 상수도 고지서 <span class="hint" style="display:inline">(${W_A}+${W_B})</span></h2>
     <p class="hint">고지서는 두 집을 합한 사용량으로 나옵니다. ${cur}에 읽은 기간과 사용기간이 맞는 고지서를 넣으세요. ${W_B} 사용량 = 고지서 사용량 − ${W_A} 사용량.</p>
     <table><tbody>
-      <tr><td style="width:46%">사용기간<br><span class="hint" style="margin:0">고지서에 적힌 기간 (예: 9/20 ~ 10/19)</span></td>
-        <td><input type="date" id="wD1" value="${esc(r.d1||'')}"><div style="text-align:center;color:var(--mute);line-height:1.4">~</div><input type="date" id="wD2" value="${esc(r.d2||'')}"></td></tr>
-      <tr><td>고지서 사용량 (톤)</td><td><input type="text" class="n" inputmode="numeric" id="wQ" value="${r.q?tnum(r.q):''}" placeholder="예: 56"></td></tr>
+      <tr><td colspan="2">사용기간<div class="wper"><input type="date" id="wD1" value="${esc(r.d1||'')}"><span>~</span><input type="date" id="wD2" value="${esc(r.d2||'')}"></div></td></tr>
+      <tr><td style="width:46%">고지서 사용량 (톤)</td><td><input type="text" class="n" inputmode="numeric" id="wQ" value="${r.q?tnum(r.q):''}" placeholder="예: 56"></td></tr>
       <tr><td>고지서 납부 금액 (원)</td><td><input type="text" class="n" inputmode="numeric" id="wT" value="${r.t?won(r.t):''}" placeholder="예: 150,840"></td></tr>
       <tr><td>구경별 정액요금 (원)<br><span class="hint" style="margin:0">25mm 3,000원 · 두 집이 반씩</span></td><td><input type="text" class="n" inputmode="numeric" id="wF" value="${won(r.f==null?3000:r.f)}" placeholder="0"></td></tr>
-      <tr class="sub"><td>${W_B} 사용량<br><span class="hint" style="margin:0">고지서 − ${W_A}</span></td><td class="n" id="wB">-</td></tr>
+      <tr class="sub"><td>${W_A} 사용량</td><td class="n" id="wA2">-</td></tr>
+      <tr class="sub"><td>${W_B} 사용량</td><td class="n" id="wB">-</td></tr>
+      <tr><td>고지서 사진<br><span class="hint" style="margin:0">찍어 두면 이 달 기록과 함께 보관</span></td><td>${wImgCell(locked)}</td></tr>
     </tbody></table>
-    ${WAT.list[watMon]?'<button class="btn dg sm" id="wDel" style="margin-top:10px">이 달 기록 지우기</button>':''}</div>
+    ${WAT.list[watMon] && !locked?'<button class="btn dg sm" id="wDel" style="margin-top:10px">이 달 기록 지우기</button>':''}</div>
   <div id="wOut"></div>
   ${wHist()}
   <div class="card"><h2>계산 방법</h2>
@@ -1222,7 +1235,7 @@ function wHist(){                               // 저장된 달 모아 보기
   return `<div class="card"><h2>저장한 기록</h2><div class="scroll"><table class="ws" style="min-width:560px"><thead><tr>
     <th class="nw">기록 달</th><th class="n">${W_A} 계기</th><th class="n">${W_A}</th><th class="n">고지서</th><th class="n">${W_B}</th></tr></thead><tbody>
     ${rows.map(x=>{ const a = x.prev!=null && x.r.meter!=null ? x.r.meter - x.prev : null;
-      return `<tr${x.k===watMon?' class="hl"':''}><td class="nw">${wM(x.k)}${x.k.slice(0,4)!==todayK().slice(0,4)?' <span class="hint" style="margin:0">'+x.k.slice(0,4)+'</span>':''}${x.r.rd?'<br><span class="hint" style="margin:0">'+wMD(x.r.rd)+' 읽음</span>':''}</td>
+      return `<tr${x.k===watMon?' class="hl"':''}><td class="nw">${wM(x.k)}${x.k.slice(0,4)!==todayK().slice(0,4)?' <span class="hint" style="margin:0">'+x.k.slice(0,4)+'</span>':''}${x.r.rd?'<br><span class="hint" style="margin:0">'+wMD(x.r.rd)+' 읽음</span>':''}${x.r.paid?'<br><span class="badge b-ok">납부</span>':''}${wHasImg(x.k)?' <span title="고지서 사진 있음">🧾</span>':''}</td>
       <td class="n">${x.prev!=null?tnum(x.prev):'?'} → ${x.r.meter!=null?tnum(x.r.meter):'?'}</td>
       <td class="n">${a!=null&&a>=0?tnum(a)+'톤':'-'}${x.s.err?(()=>{ const e = wEst(x.r, x.prev); return e?'<br><b>'+won(e.amtA)+'원</b><br><span class="hint" style="margin:0">예상</span>':'' })():'<br><b>'+won(x.s.amtA)+'원</b>'}</td>
       <td class="n">${x.r.q?tnum(x.r.q)+'톤':'-'}<br>${x.r.t?won(x.r.t)+'원':''}${x.r.d1&&x.r.d2?'<br><span class="hint" style="margin:0">'+wMD(x.r.d1)+'~'+wMD(x.r.d2)+'</span>':''}</td>
@@ -1231,13 +1244,13 @@ function wHist(){                               // 저장된 달 모아 보기
 }
 function wCollect(){
   const g = id => document.getElementById(id), nv = id => { const el = g(id); if(!el) return null; const v = String(el.value||'').replace(/[^\d]/g,''); return v==='' ? null : +v };
-  return { rd:g('wRd').value, d1:g('wD1').value, d2:g('wD2').value, q:nv('wQ')||0, t:nv('wT')||0, f: nv('wF')==null?0:nv('wF'), meter:nv('wM'), prev: g('wPrev') ? nv('wPrev') : null };
+  return { rd:g('wRd').value, d1:g('wD1').value, d2:g('wD2').value, q:nv('wQ')||0, t:nv('wT')||0, f: nv('wF')==null?0:nv('wF'), meter:nv('wM'), prev: g('wPrev') ? nv('wPrev') : null, paid: 0 };
 }
 function wRender(){
   const g = id => document.getElementById(id), r = wCollect(), pv = g('wPrevV');
   const pm = pv ? +pv.dataset.v : r.prev;
   const s = wSplit(r, pm), out = g('wOut');
-  g('wA').textContent = pm!=null && r.meter!=null && r.meter>=pm ? tnum(r.meter-pm)+'톤' : '-';
+  g('wA').textContent = g('wA2').textContent = pm!=null && r.meter!=null && r.meter>=pm ? tnum(r.meter-pm)+'톤' : '-';
   g('wB').textContent = s.err ? '-' : tnum(s.b)+'톤';
   if(s.err){ out.innerHTML = r.q ? `<div class="card"><p class="out" style="margin:0">${esc(s.err)}</p></div>`
     : (()=>{ const e = wEst(r, pm); if(!e) return '';
@@ -1304,10 +1317,58 @@ function wBill(name, r, s, who, pm){
 }
 async function watLoad(){
   watBusy = true;
-  try{ const j = await api('/water'); WAT = { list: j.list||{} } }
+  try{ const j = await api('/water'); WAT = { list: j.list||{}, imgs: j.imgs||[] } }
   catch(e){ WAT = { err:'불러오지 못했습니다: '+e.message } }
   watBusy = false; watDirty = false;
   if(tab==='water') render();
+}
+/* 고지서 사진 — 달마다 한 장 (서버 /water/img). 휴대폰으로 찍으면 1600px로 줄여 JPEG로 올림 */
+const wHasImg = m => !!(WAT && WAT.imgs && WAT.imgs.indexOf(m) >= 0);
+function wImgCell(locked){
+  if(!WAT.list[watMon]) return '<span class="hint" style="margin:0">먼저 이 달 기록을 저장하세요</span>';
+  const has = wHasImg(watMon);
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    ${has ? '<button class="btn g sm" id="wImgView">🧾 사진 보기</button>' : ''}
+    ${locked ? (has ? '' : '<span class="hint" style="margin:0">사진 없음</span>') : `<label class="btn sm" style="cursor:pointer">📷 ${has?'다시 찍기':'사진 찍기'}<input type="file" accept="image/*" capture="environment" id="wImgIn" style="display:none"></label>
+      ${has ? '<button class="btn dg sm" id="wImgDel">지우기</button>' : ''}`}
+    <span class="hint" style="margin:0" id="wImgMsg"></span></div>`;
+}
+function wShrink(file){                          // 긴 변 1600px, JPEG 0.75 (너무 크면 한 번 더 줄임)
+  return new Promise((ok, no) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(u);
+      const go = (max, qty) => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); const x = c.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', qty) };
+      let d = go(1600, .75); if(d.length > 1400000) d = go(1200, .65); if(d.length > 1400000) d = go(1000, .55); ok(d) };
+    img.onerror = () => { URL.revokeObjectURL(u); no(new Error('사진을 읽지 못했습니다')) };
+    img.src = u;
+  });
+}
+function wImgShow(data, title){                  // 크게 보기 (닫기 · 새 창에서 열어 확대)
+  const ov = document.createElement('div'); ov.className = 'imgov';
+  ov.innerHTML = `<div class="ovbar"><span class="ovn">${esc(title)}</span><button class="ovopen">새 창</button><button class="ovx">닫기 ✕</button></div>
+    <div class="ovmain" style="overflow:auto;align-items:flex-start"><img src="${data}" style="max-width:100%;height:auto;display:block;margin:auto"></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('.ovx').onclick = () => ov.remove();
+  ov.querySelector('.ovopen').onclick = async () => { try{ const b = await (await fetch(data)).blob(); window.open(URL.createObjectURL(b), '_blank') }catch(e){} };
+}
+function bindWaterImg(){
+  const msg = document.getElementById('wImgMsg'), mon = watMon;
+  const v = document.getElementById('wImgView');
+  if(v) v.onclick = async () => { msg.textContent = '불러오는 중...';
+    try{ const j = await api('/water/img?month='+mon); msg.textContent = ''; wImgShow(j.data, wMonLab(mon)+' 수도 고지서') }
+    catch(e){ msg.innerHTML = '<span class="out">'+esc(e.message)+'</span>' } };
+  const inp = document.getElementById('wImgIn');
+  if(inp) inp.onchange = async () => { const f = inp.files && inp.files[0]; if(!f) return;
+    msg.textContent = '줄이는 중...';
+    try{ const d = await wShrink(f); msg.textContent = '올리는 중... ('+Math.round(d.length*0.75/1024)+'KB)';
+      await api('/water/img', { month: mon, data: d }); if(WAT.imgs.indexOf(mon) < 0) WAT.imgs.push(mon); watMsg = '고지서 사진을 저장했습니다 ✓'; render() }
+    catch(e){ msg.innerHTML = '<span class="out">저장 실패: '+esc(e.message)+'</span>'; inp.value = '' } };
+  const del = document.getElementById('wImgDel');
+  if(del) del.onclick = async () => { if(!confirm(wMonLab(mon)+' 고지서 사진을 지울까요?')) return;
+    try{ await api('/water/img', { month: mon, del: 1 }); WAT.imgs = WAT.imgs.filter(x=>x!==mon); watMsg = '사진을 지웠습니다'; render() }
+    catch(e){ msg.innerHTML = '<span class="out">'+esc(e.message)+'</span>' } };
 }
 function bindWater(){
   const sel = document.getElementById('wMon');
@@ -1317,14 +1378,30 @@ function bindWater(){
   ['wQ','wT','wM','wF','wPrev'].forEach(id=>{ const el = document.getElementById(id); if(!el) return;
     el.oninput = () => { const v = String(el.value).replace(/[^\d]/g,''); el.value = v==='' ? '' : (+v).toLocaleString('ko-KR'); watDirty = true; wRender() } });
   ['wRd','wD1','wD2'].forEach(id=> document.getElementById(id).onchange = () => { watDirty = true; wRender() });
+  const rec = WAT.list[watMon], locked = !!(rec && rec.paid);
+  bindWaterImg();
+  // 납부 완료한 달은 잠금: 입력칸·저장·지우기를 막고, 체크를 풀어야 고칠 수 있음
+  if(locked) ['wRd','wM','wPrev','wD1','wD2','wQ','wT','wF'].forEach(id=>{ const el = document.getElementById(id); if(el){ el.disabled = true; el.style.background = '#f1f2f4' } });
+  const pc = document.getElementById('wPaid');
+  if(pc) pc.onchange = async () => {
+    const on = pc.checked;
+    if(on && watDirty && !confirm('저장하지 않은 내용이 있습니다. 함께 저장하고 납부 완료로 잠글까요?')){ pc.checked = false; return }
+    if(!on && !confirm(wMonLab(watMon)+' 납부 완료를 풀까요? 풀면 다시 고칠 수 있습니다.')){ pc.checked = true; return }
+    const data = Object.assign({}, on ? wCollect() : rec, { paid: on ? 1 : 0 }), msg = document.getElementById('wMsg');
+    pc.disabled = true; msg.textContent = '저장 중...';
+    try{ const j = await api('/water', { month:watMon, data }); WAT.list[watMon] = j.data; watDirty = false; UTIL = null; TOT = null;
+      watMsg = on ? '납부 완료로 잠갔습니다 ✓' : '잠금을 풀었습니다'; render() }
+    catch(e){ pc.disabled = false; pc.checked = !on; msg.innerHTML = '<span class="out">저장 실패: '+esc(e.message)+'</span>' }
+  };
   document.getElementById('wSave').onclick = async () => {
+    if(locked) return;
     const b = document.getElementById('wSave'), msg = document.getElementById('wMsg'); b.disabled = true; msg.textContent = '저장 중...';
     try{ const j = await api('/water', { month:watMon, data:wCollect() }); WAT.list[watMon] = j.data; watDirty = false; UTIL = null; TOT = null; watMsg = '저장했습니다 ✓'; render() }
     catch(e){ b.disabled = false; msg.innerHTML = '<span class="out">저장 실패: '+esc(e.message)+'</span>' }
   };
   const del = document.getElementById('wDel');
   if(del) del.onclick = async () => { if(!confirm(wMonLab(watMon)+' 기록을 지울까요?')) return;
-    try{ await api('/water', { month:watMon, del:1 }); delete WAT.list[watMon]; watDirty = false; UTIL = null; TOT = null; watMsg = '지웠습니다'; render() }
+    try{ await api('/water', { month:watMon, del:1 }); delete WAT.list[watMon]; WAT.imgs = (WAT.imgs||[]).filter(m=>m!==watMon); watDirty = false; UTIL = null; TOT = null; watMsg = '지웠습니다'; render() }
     catch(e){ alert('지우지 못했습니다: '+e.message) } };
   wRender();
 }
