@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-21.5">
+<meta name="app-version" content="2026-12-21.6">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -108,6 +108,7 @@ input.n{text-align:right;font-variant-numeric:tabular-nums}
 .wmg .wmv{padding:5px 2px;font-size:15px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;line-height:1.3}
 .wper{display:flex;align-items:center;gap:6px;margin-top:5px}.wper input{flex:1;min-width:0}.wper span{color:var(--mute);flex:none}
 .scroll table.whist{font-size:11.5px}@media(max-width:370px){.scroll table.whist{font-size:10.5px}}table.whist th,table.whist td{padding:6px 2px;white-space:nowrap}table.whist .badge{font-size:10.5px;padding:0 5px}
+table.w2t{font-size:15px}table.w2t th{font-size:13px}table.w2t td,table.w2t th{padding:8px 6px}
 table.wbill{font-size:12px}table.wbill th,table.wbill td{padding:6px 3px}table.wbill td:first-child{white-space:nowrap}table.wbill td:last-child,table.wbill th:last-child{padding-right:0}
 .note{background:var(--accent-l);border-left:3px solid var(--accent);padding:10px 13px;border-radius:0 8px 8px 0;font-size:12.5px;color:#26493f;margin-bottom:14px}
 .note.w{background:var(--warn-bg);border-color:var(--warn);color:#7a4f13}
@@ -424,7 +425,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-21.5';
+const APP_VERSION = '2026-12-21.6';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1275,10 +1276,10 @@ function wRender(){
   const tn = n => (+n.toFixed(1)).toLocaleString('ko-KR');
   out.innerHTML = `<div class="card"><h2>두 집 요금${s.has?` <span class="hint" style="display:inline">${pLine}</span>`:''}</h2>
     ${s.has?'':'<p class="hint" style="margin:0 0 10px">사용기간을 넣으면 그 기간의 요금으로 계산합니다. 지금은 오늘 기준 요금입니다.</p>'}
-    <table><tbody>
-      <tr class="tot"><td>${W_A} <span class="hint" style="margin:0">${tnum(s.a)}톤${perDay(s.a)}</span></td><td class="n big">${won(s.amtA)}원</td></tr>
-      <tr class="tot"><td>${W_B} <span class="hint" style="margin:0">${tnum(s.b)}톤${perDay(s.b)}</span></td><td class="n big">${won(s.amtB)}원</td></tr>
-      <tr><td>합계 ${r.t?'(고지서)':'(추정 고지서)'}</td><td class="n">${won(s.total)}원</td></tr>
+    <table class="w2t"><thead><tr><th>가게</th><th class="n">사용량</th><th class="n">요금</th></tr></thead><tbody>
+      <tr><td><b>${W_A}</b></td><td class="n">${tnum(s.a)}톤</td><td class="n"><b>${won(s.amtA)}원</b></td></tr>
+      <tr><td><b>${W_B}</b></td><td class="n">${tnum(s.b)}톤</td><td class="n"><b>${won(s.amtB)}원</b></td></tr>
+      <tr class="tot"><td>고지서${r.t?'':' <span class="hint" style="margin:0">(추정)</span>'}</td><td class="n">${tnum(s.q)}톤</td><td class="n">${won(s.total)}원</td></tr>
     </tbody></table>
     ${r.t ? (s.diff ? `<p class="hint" style="margin:8px 0 0">고지서 금액이 이 사용량으로 계산한 금액(${won(s.estT)}원)보다 ${won(Math.abs(s.diff))}원 ${s.diff>0?'많습니다':'적습니다'}. 그 차이는 ${W_B} 금액에 들어갑니다. 가산금·정산액·감면이 있었는지 고지서를 확인해 보세요.</p>` : `<p class="hint" style="margin:8px 0 0">고지서 금액이 계산값과 정확히 맞습니다.</p>`)
       : `<p class="hint" style="margin:8px 0 0">고지서 금액을 넣지 않아 사용량으로 계산한 추정 금액(${won(s.estT)}원)으로 나눴습니다.</p>`}</div>
