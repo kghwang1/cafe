@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-21.4">
+<meta name="app-version" content="2026-12-21.5">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -424,7 +424,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-21.4';
+const APP_VERSION = '2026-12-21.5';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1305,10 +1305,12 @@ function wBill(name, r, s, who, pm){
   const cell = (k, i) => { const c = o.cells[i]; return `<td class="n">${won(c[k])}${c.n?`<br><span class="hint" style="margin:0;font-size:11px">${tn(c.n)}×${uS(rate[k](i))}</span>`:''}</td>` };
   const row = (lbl, k, fee) => `<tr><td>${lbl}</td>${idx.map(i=>k ? cell(k,i) : '<td class="n">0</td>').join('')}<td class="n">${fee==null?'':won(fee)}</td><td class="n"><b>${won(k ? o[k] + (fee||0) : 0)}</b></td></tr>`;
   const colSum = i => o.cells[i].water + o.cells[i].sewer + o.cells[i].levy;
-  return `<div class="card" style="border:2px solid #2a5caa">
+  const bm = wMonAdd(watMon,1), bLab = bm.slice(2,4)+'년 '+(+bm.slice(5,7))+'월';
+  return `<div class="card wbcard" style="border:2px solid #2a5caa" data-wbn="${esc(name)}" data-wbm="${bLab}" data-wbp="${pay}">
     <h2 style="color:#2a5caa;text-align:center;letter-spacing:.05em">상·하수도 요금 고지서 <span style="font-size:13px;color:var(--ink)">(${esc(name)}${s.pre?' · 예상':''})</span></h2>
     <table style="margin:8px 0 10px"><tbody>
-      <tr><td style="width:24%">수용가</td><td colspan="3"><b>${esc(name)}</b> <span class="hint" style="margin:0">· 업종 일반 · 구경 25mm (공동 계량)</span></td></tr>
+      <tr><td style="width:24%">고지 월</td><td colspan="3"><b>${bLab}</b></td></tr>
+      <tr><td>수용가</td><td colspan="3"><b>${esc(name)}</b> <span class="hint" style="margin:0">· 업종 일반 · 구경 25mm (공동 계량)</span></td></tr>
       <tr><td>사용기간</td><td colspan="3">${per}</td></tr>
       ${meter}
       <tr><td>사용량(톤)</td><td class="n"><b>${tnum(use)}</b></td><td>두 집 합계</td><td class="n">${s.pre?'<span class="hint" style="margin:0">고지서 전</span>':tnum(s.q)}</td></tr>
@@ -1320,7 +1322,8 @@ function wBill(name, r, s, who, pm){
       ${row('물이용부담금','levy', null)}
       ${adj ? `<tr><td>고지서 차이 <span class="hint" style="margin:0">가산금·정산 등</span></td>${idx.map(()=>'<td></td>').join('')}<td></td><td class="n">${won(adj)}</td></tr>` : ''}
       <tr class="tot"><td>총 고지금액</td>${idx.map(i=>`<td class="n">${won(colSum(i))}</td>`).join('')}<td class="n">${won(o.fee)}</td><td class="n" style="color:#2a5caa;font-size:15px">${won(pay)}</td></tr>
-    </tbody></table></div></div>`;
+    </tbody></table></div>
+    <div class="noshot" style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px"><span class="hint" style="margin:0" data-wsmsg></span><button class="btn sm" data-wshot>📤 그림으로 보내기</button></div></div>`;
 }
 async function watLoad(){
   watBusy = true;
@@ -1377,11 +1380,44 @@ function bindWaterImg(){
     try{ await api('/water/img', { month: mon, del: 1 }); WAT.imgs = WAT.imgs.filter(x=>x!==mon); watMsg = '사진을 지웠습니다'; render() }
     catch(e){ msg.innerHTML = '<span class="out">'+esc(e.message)+'</span>' } };
 }
+/* 집별 고지서 카드를 그림(PNG)으로 만들어 카톡·문자 등으로 보내기 (휴대폰 공유창). 공유가 안 되는 기기는 내려받기 */
+let h2cLoading = null;
+function loadH2C(){ if(window.html2canvas) return Promise.resolve();
+  return h2cLoading || (h2cLoading = new Promise((ok, no) => { const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+    sc.onload = ok; sc.onerror = () => { h2cLoading = null; no(new Error('그림 도구를 불러오지 못했습니다. 인터넷을 확인하세요.')) }; document.head.appendChild(sc) })) }
+async function wShot(btn){
+  const card = btn.closest('.wbcard'), msg = card.querySelector('[data-wsmsg]'), name = card.dataset.wbn, bl = card.dataset.wbm;
+  btn.disabled = true; msg.textContent = '그림 만드는 중...';
+  try{
+    await loadH2C();
+    card.setAttribute('data-shot', '1');
+    const cv = await html2canvas(card, { scale: 2, backgroundColor: '#ffffff', windowWidth: 640, ignoreElements: el => el.classList && el.classList.contains('noshot'),
+      onclone: d => { const c = d.querySelector('[data-shot]'); if(!c) return;            // 그림은 넓게(560px) 그려 표가 잘리지 않게
+        c.style.width = '560px'; c.style.margin = '0';
+        c.querySelectorAll('[style*="overflow-x"]').forEach(x => x.style.overflow = 'visible');
+        c.querySelectorAll('td:first-child').forEach(x => x.style.whiteSpace = 'nowrap') } });
+    card.removeAttribute('data-shot');
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    const fn = '수도요금_' + name + '_' + bl.replace(/\s/g,'') + '.png';
+    const file = new File([blob], fn, { type: 'image/png' });
+    const text = bl + ' ' + name + ' 수도요금 ' + won(+card.dataset.wbp) + '원';
+    if(navigator.canShare && navigator.canShare({ files: [file] })){
+      try{ await navigator.share({ files: [file], title: text, text }); msg.textContent = '' }
+      catch(e){ msg.textContent = e && e.name === 'AbortError' ? '' : '보내지 못했습니다' }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 1000); msg.textContent = '그림을 내려받았습니다';
+    }
+  }catch(e){ card.removeAttribute('data-shot'); msg.innerHTML = '<span class="out">' + esc(e.message || '그림을 만들지 못했습니다') + '</span>' }
+  btn.disabled = false;
+}
 function bindWater(){
   const sel = document.getElementById('wMon');
   sel.onchange = () => { if(watDirty && !confirm('저장하지 않은 내용이 있습니다. 다른 달로 넘어갈까요?')){ sel.value = watMon; return } watMon = sel.value; watDirty = false; watMsg = ''; render() };
   if(!WAT){ if(!watBusy) watLoad(); return }
   if(WAT.err){ document.getElementById('wRetry').onclick = () => { WAT = null; render() }; return }
+  document.getElementById('wOut').onclick = e => { const b = e.target.closest('[data-wshot]'); if(b && !b.disabled) wShot(b) };
   ['wQ','wT','wM','wF','wPrev'].forEach(id=>{ const el = document.getElementById(id); if(!el) return;
     el.oninput = () => { const v = String(el.value).replace(/[^\d]/g,''); el.value = v==='' ? '' : (+v).toLocaleString('ko-KR'); watDirty = true; wRender() } });
   ['wRd','wD1','wD2'].forEach(id=> document.getElementById(id).onchange = () => { watDirty = true; wRender() });
