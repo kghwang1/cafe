@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-21.3">
+<meta name="app-version" content="2026-12-21.4">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -101,11 +101,13 @@ input.n{text-align:right;font-variant-numeric:tabular-nums}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dashed var(--line)}
 .kv b{font-variant-numeric:tabular-nums}
 .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
-.wmg{display:grid;grid-template-columns:1fr 1fr .8fr;gap:8px;margin-top:10px}
-.wmg>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wmg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.wmg.w3{grid-template-columns:1fr 1fr 1fr;margin-top:6px}
+.wmg>div{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;text-align:center}
 .wmg label{font-size:12.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
-.wmg .wmv{padding:5px 2px;font-size:14px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.wmg input{text-align:center!important;width:100%;max-width:130px}
+.wmg .wmv{padding:5px 2px;font-size:15px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;line-height:1.3}
 .wper{display:flex;align-items:center;gap:6px;margin-top:5px}.wper input{flex:1;min-width:0}.wper span{color:var(--mute);flex:none}
+.scroll table.whist{font-size:11.5px}@media(max-width:370px){.scroll table.whist{font-size:10.5px}}table.whist th,table.whist td{padding:6px 2px;white-space:nowrap}table.whist .badge{font-size:10.5px;padding:0 5px}
 table.wbill{font-size:12px}table.wbill th,table.wbill td{padding:6px 3px}table.wbill td:first-child{white-space:nowrap}table.wbill td:last-child,table.wbill th:last-child{padding-right:0}
 .note{background:var(--accent-l);border-left:3px solid var(--accent);padding:10px 13px;border-radius:0 8px 8px 0;font-size:12.5px;color:#26493f;margin-bottom:14px}
 .note.w{background:var(--warn-bg);border-color:var(--warn);color:#7a4f13}
@@ -422,7 +424,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-21.3';
+const APP_VERSION = '2026-12-21.4';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1202,17 +1204,21 @@ function vWater(){
     <div class="wmg">
       <div><label for="wM">${cur} 계기값</label><input type="text" class="n" inputmode="numeric" id="wM" value="${tnum(r.meter)}" placeholder="계량기 숫자"></div>
       <div><label${pr && pr.meter!=null?'':' for="wPrev"'}>${pmLab} 계기값</label>${prevCell}</div>
-      <div><label>사용량</label><div class="wmv" id="wA">-</div></div>
-    </div></div>
+    </div>
+    <table style="margin-top:10px"><tbody>
+      <tr class="sub"><td>${W_A} 사용량</td><td class="n" id="wA">-</td></tr>
+      <tr class="sub"><td>${W_B} 사용량</td><td class="n" id="wB1">-</td></tr>
+    </tbody></table></div>
   <div class="card"><h2>2. ${billLab} 상수도 고지서 <span class="hint" style="display:inline">(${W_A}+${W_B})</span></h2>
     <p class="hint">고지서는 두 집을 합한 사용량으로 나옵니다. ${cur}에 읽은 기간과 사용기간이 맞는 고지서를 넣으세요. ${W_B} 사용량 = 고지서 사용량 − ${W_A} 사용량.</p>
     <table><tbody>
       <tr><td colspan="2">사용기간<div class="wper"><input type="date" id="wD1" value="${esc(r.d1||'')}"><span>~</span><input type="date" id="wD2" value="${esc(r.d2||'')}"></div></td></tr>
-      <tr><td style="width:46%">고지서 사용량 (톤)</td><td><input type="text" class="n" inputmode="numeric" id="wQ" value="${r.q?tnum(r.q):''}" placeholder="예: 56"></td></tr>
-      <tr><td>고지서 납부 금액 (원)</td><td><input type="text" class="n" inputmode="numeric" id="wT" value="${r.t?won(r.t):''}" placeholder="예: 150,840"></td></tr>
+      <tr><td colspan="2">사용량 (톤)<div class="wmg w3">
+        <div><label for="wQ">고지서</label><input type="text" class="n" inputmode="numeric" id="wQ" value="${r.q?tnum(r.q):''}" placeholder="예: 56"></div>
+        <div><label>${W_A}</label><div class="wmv" id="wA2">-</div></div>
+        <div><label>${W_B}</label><div class="wmv" id="wB">-</div></div></div></td></tr>
+      <tr><td style="width:46%">고지서 납부 금액 (원)</td><td><input type="text" class="n" inputmode="numeric" id="wT" value="${r.t?won(r.t):''}" placeholder="예: 150,840"></td></tr>
       <tr><td>구경별 정액요금 (원)<br><span class="hint" style="margin:0">25mm 3,000원 · 두 집이 반씩</span></td><td><input type="text" class="n" inputmode="numeric" id="wF" value="${won(r.f==null?3000:r.f)}" placeholder="0"></td></tr>
-      <tr class="sub"><td>${W_A} 사용량</td><td class="n" id="wA2">-</td></tr>
-      <tr class="sub"><td>${W_B} 사용량</td><td class="n" id="wB">-</td></tr>
       <tr><td>고지서 사진<br><span class="hint" style="margin:0">찍어 두면 이 달 기록과 함께 보관</span></td><td>${wImgCell(locked)}</td></tr>
     </tbody></table>
     ${WAT.list[watMon] && !locked?'<button class="btn dg sm" id="wDel" style="margin-top:10px">이 달 기록 지우기</button>':''}</div>
@@ -1228,19 +1234,20 @@ function vWater(){
     · 정액요금은 반씩<br>
     · ${W_B} = 고지서 금액 − ${W_A} (두 집 합계가 항상 고지서와 같음)</p></div>`;
 }
-function wHist(){                               // 저장된 달 모아 보기
+function wHist(){                               // 저장된 달 모아 보기 — 기록일 · 고지서 · 교촌계기 · 교촌 · 우지
   const ks = Object.keys(WAT.list).sort(); if(!ks.length) return '';
   let pm = null;
   const rows = ks.map(k=>{ const r = WAT.list[k], prev = pm!=null ? pm : r.prev, s = wSplit(r, prev); if(r.meter!=null) pm = r.meter; return { k, r, prev, s } }).reverse();
-  return `<div class="card"><h2>저장한 기록</h2><div class="scroll"><table class="ws" style="min-width:560px"><thead><tr>
-    <th class="nw">기록 달</th><th class="n">${W_A} 계기</th><th class="n">${W_A}</th><th class="n">고지서</th><th class="n">${W_B}</th></tr></thead><tbody>
-    ${rows.map(x=>{ const a = x.prev!=null && x.r.meter!=null ? x.r.meter - x.prev : null;
-      return `<tr${x.k===watMon?' class="hl"':''}><td class="nw">${wM(x.k)}${x.k.slice(0,4)!==todayK().slice(0,4)?' <span class="hint" style="margin:0">'+x.k.slice(0,4)+'</span>':''}${x.r.rd?'<br><span class="hint" style="margin:0">'+wMD(x.r.rd)+' 읽음</span>':''}${x.r.paid?'<br><span class="badge b-ok">납부</span>':''}${wHasImg(x.k)?' <span title="고지서 사진 있음">🧾</span>':''}</td>
-      <td class="n">${x.prev!=null?tnum(x.prev):'?'} → ${x.r.meter!=null?tnum(x.r.meter):'?'}</td>
-      <td class="n">${a!=null&&a>=0?tnum(a)+'톤':'-'}${x.s.err?(()=>{ const e = wEst(x.r, x.prev); return e?'<br><b>'+won(e.amtA)+'원</b><br><span class="hint" style="margin:0">예상</span>':'' })():'<br><b>'+won(x.s.amtA)+'원</b>'}</td>
-      <td class="n">${x.r.q?tnum(x.r.q)+'톤':'-'}<br>${x.r.t?won(x.r.t)+'원':''}${x.r.d1&&x.r.d2?'<br><span class="hint" style="margin:0">'+wMD(x.r.d1)+'~'+wMD(x.r.d2)+'</span>':''}</td>
-      <td class="n">${x.s.err?(x.r.q?'<span class="out">확인 필요</span>':'<span class="hint" style="margin:0">고지서 전</span>'):tnum(x.s.b)+'톤<br><b>'+won(x.s.amtB)+'원</b>'}</td></tr>` }).join('')}
-  </tbody></table></div><p class="swipe">← 표를 옆으로 밀어 보세요 →</p></div>`;
+  const H = t => `<span class="hint" style="margin:0">${t}</span>`;
+  return `<div class="card" style="padding:16px 10px"><h2 style="padding-left:6px">저장한 기록</h2><div class="scroll"><table class="ws whist"><thead><tr>
+    <th class="nw">기록일</th><th class="n">고지서</th><th class="c">${W_A}계기</th><th class="n">${W_A}</th><th class="n">${W_B}</th></tr></thead><tbody>
+    ${rows.map(x=>{ const a = x.prev!=null && x.r.meter!=null ? x.r.meter - x.prev : null, e = x.s.err ? wEst(x.r, x.prev) : null;
+      return `<tr${x.k===watMon?' class="hl"':''}><td class="nw">${wM(x.k)}${x.k.slice(0,4)!==todayK().slice(0,4)?' '+H(x.k.slice(2,4)+'년'):''}${wHasImg(x.k)?' <span title="고지서 사진 있음">🧾</span>':''}<br>${H(x.r.rd?wMD(x.r.rd):'-')}${x.r.paid?' <span class="badge b-ok">납부</span>':''}</td>
+      <td class="n">${x.r.q?tnum(x.r.q):'-'}<br>${x.r.t?won(x.r.t)+'원':H(x.r.q?'금액 없음':'고지서 전')}</td>
+      <td class="c">${x.prev!=null?x.prev:'?'}-${x.r.meter!=null?x.r.meter:'?'}<br>${H(a!=null&&a>=0?'('+tnum(a)+')':'')}</td>
+      <td class="n">${a!=null&&a>=0?tnum(a):'-'}<br>${x.s.err ? (e?'<b>'+won(e.amtA)+'원</b><br>'+H('예상'):'') : '<b>'+won(x.s.amtA)+'원</b>'}</td>
+      <td class="n">${x.s.err?(x.r.q?'<span class="out">확인 필요</span>':'-'):tnum(x.s.b)+'<br><b>'+won(x.s.amtB)+'원</b>'}</td></tr>` }).join('')}
+  </tbody></table></div></div>`;
 }
 function wCollect(){
   const g = id => document.getElementById(id), nv = id => { const el = g(id); if(!el) return null; const v = String(el.value||'').replace(/[^\d]/g,''); return v==='' ? null : +v };
@@ -1251,7 +1258,7 @@ function wRender(){
   const pm = pv ? +pv.dataset.v : r.prev;
   const s = wSplit(r, pm), out = g('wOut');
   g('wA').textContent = g('wA2').textContent = pm!=null && r.meter!=null && r.meter>=pm ? tnum(r.meter-pm)+'톤' : '-';
-  g('wB').textContent = s.err ? '-' : tnum(s.b)+'톤';
+  g('wB').textContent = g('wB1').textContent = s.err ? '-' : tnum(s.b)+'톤';
   if(s.err){ out.innerHTML = r.q ? `<div class="card"><p class="out" style="margin:0">${esc(s.err)}</p></div>`
     : (()=>{ const e = wEst(r, pm); if(!e) return '';
       return `<div class="card"><h2>${W_A} 수도요금 <span class="hint" style="display:inline">고지서 전 · 예상</span></h2>
