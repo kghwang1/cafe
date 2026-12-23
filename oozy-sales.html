@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.17">
+<meta name="app-version" content="2026-12-23.18">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -406,6 +406,7 @@ input.pv::placeholder{color:#2e7d32;opacity:1;font-weight:600;font-style:italic;
   #printArea .pc{display:inline!important;color:#666;font-weight:400;font-size:8pt}#printArea .pd{display:inline!important} #printArea .pd{font-size:8pt;font-weight:600;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #printArea .tmp{color:#2e7d32} #printArea .note{font-size:8pt;color:#444;margin-top:4mm}
 }
+.hqt th,.hqt td{padding:5px 2px}.hqt input[type=date]{width:96px;padding:4px 1px;font-size:11px}.hqt input[type=date]::-webkit-calendar-picker-indicator{margin:0;padding:0;width:12px}.hqt input[data-hq]{width:84px;padding:5px 3px;font-size:12px}.hqt input[data-hqm]{width:100%;min-width:44px}.hqt td[data-hqinc]{font-size:11.5px;line-height:1.25}.hqt td[data-hqw]{font-size:12px}   /* 본사 주문 표 */
 .tsec td{background:#eef1f6;font-weight:700;font-size:12.5px;color:var(--ink2);padding:6px 8px}   /* 누계 표 — 매출/지출 구분 줄 */
 .sumh th{background:#f5f6f9;font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}.sumh th.n{text-align:right}   /* 요약 표 — 매출 계 아래 머리줄 */
 .sumr td,.sumr td b{color:#c62828}
@@ -444,7 +445,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.17';
+const APP_VERSION = '2026-12-23.18';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1662,6 +1663,10 @@ const insAuto = p => !p ? 0 : p.ins!=null ? p.ins : (p.ded||0);   // 지출분�
 const RENT_DEF = 1100000, VAT_RATE = 0.1;      // 월세 기본값, 부가가치세 = 매출의 10%
 const numIn = v => { const n = Math.round(+String(v||'').replace(/[^\d]/g,'')); return n>0 ? n : 0 };
 const fmtIn = n => n ? won(n) : '';
+/* 본사 주문 한 줄 — 날짜 · 누계금액 · 증액(자동) · 메모 */
+const hqRow = (dt, amt, memo) => `<tr data-hqr><td class="nw" data-hqw></td><td><input type="date" data-hqd value="${esc(dt||'')}"></td>
+  <td><input type="text" class="n" inputmode="numeric" data-hq value="${fmtIn(amt)}" placeholder="0"></td><td class="n" data-hqinc></td>
+  <td><input type="text" data-hqm maxlength="60" value="${esc(memo||'')}" placeholder="메모"></td></tr>`;
 function vCost(){
   const ms = costMonths(); if(ms.indexOf(costMon)<0) costMon = ms[0];
   const mon = costMon, wks = monWeeks(mon), mlab = (+mon.slice(5,7))+'월';
@@ -1685,14 +1690,11 @@ function vCost(){
   <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
   <div class="card${costEst?' estc':''}"><h2>${costEst?'(예상) ':''}${mlab} 지출</h2>
     <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 <b>실지급액</b>(주휴 포함, 보험료 공제를 뺀 금액)을, 보험료는 공단에 내는 총액(직원 급여에서 뗀 근로자 몫 + 사업주 몫 어림값, 고지서 금액이 오면 그 금액으로 고쳐 쓰세요)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
-    <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별 누계</span></h3>
-    <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">누계금액</th><th class="n" style="width:20%">증액</th><th style="min-width:72px">메모</th></tr></thead><tbody>
-    ${wks.map((k,i)=>`<tr><td style="white-space:nowrap">${i+1}주</td><td class="nw">${wkRange(mon,k).split(' ~ ').map(x=>+x.slice(3)).join(' ~ ')}</td>
-      <td><input type="text" class="n" inputmode="numeric" data-hq="${k}" style="padding:5px 4px;font-size:12.5px" value="${fmtIn((hq[k]||{}).amt)}" placeholder="0"></td>
-      <td class="n" data-hqinc="${k}"></td>
-      <td><input type="text" data-hqm="${k}" maxlength="60" value="${esc((hq[k]||{}).memo||'')}" placeholder="예: 원두 4kg"></td></tr>`).join('')}
+    <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 날짜별 누계</span></h3>
+    <table class="hqt"><thead><tr><th>주</th><th>날짜</th><th class="n">누계금액</th><th class="n">증액(천)</th><th>메모</th></tr></thead><tbody id="hqBody">
+    ${Object.keys(hq).sort().map(k=>hqRow(k, hq[k].amt, hq[k].memo)).join('')}${hqRow(todayK().slice(0,7)===mon ? todayK() : '', 0, '')}
     <tr class="sub"><td colspan="2">본사 주문 계</td><td class="n" id="cHqT"></td><td colspan="2" class="dlt" data-dk="hq" style="text-align:left"></td></tr></tbody></table>
-    <p class="hint" style="margin:6px 0 0">주마다 그 주까지의 <b>누계 금액</b>을 적으세요. 마지막으로 적은 주의 누계금액이 그 달 주문 총액이 되고, 증액은 전 주보다 늘어난 금액으로 자동 계산됩니다.</p>
+    <p class="hint" style="margin:6px 0 0">본사에 주문할 때마다 <b>날짜</b>와 그날까지의 <b>누계 금액</b>을 적으세요 (마지막 줄에 적으면 새 줄이 생깁니다). 마지막 날짜의 누계금액이 그 달 주문 총액입니다. 증액은 앞 날짜보다 늘어난 금액이고, 아래 작은 숫자는 지난달 총액을 날짜 비례로 나눈 금액과 비교한 차이입니다 (+ 더 많이 씀). 금액과 메모를 지우고 저장하면 그 줄은 없어집니다.</p>
 
     <h3 style="font-size:14px;margin:18px 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
@@ -1729,8 +1731,8 @@ const dltTxt = (cur, prev) => { if(prev==null) return ''; const g = Math.round(c
 const prevMonK = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') };
 function costCollect(){
   const q = s => document.querySelector(s), hq = {};
-  document.querySelectorAll('[data-hq]').forEach(i=>{ const k=i.dataset.hq, a=numIn(i.value), m=(document.querySelector(`[data-hqm="${k}"]`)||{}).value||'';
-    if(a || m.trim()) hq[k] = { amt:a, memo:m.trim() } });
+  document.querySelectorAll('[data-hqr]').forEach(r=>{ const k = r.querySelector('[data-hqd]').value, a = numIn(r.querySelector('[data-hq]').value), m = r.querySelector('[data-hqm]').value.trim();
+    if(/^\d{4}-\d{2}-\d{2}$/.test(k) && (a || m)) hq[k] = { amt:a, memo:m } });   // 같은 날짜를 두 번 적으면 아래 줄
   const extra = [...document.querySelectorAll('[data-exr]')].map(r=>{ const a = r.querySelector('[data-exa]'), raw = rawIn(a), set = !a.dataset.auto && raw!=='';
     return { name:r.querySelector('[data-exn]').value.trim(), amt: set ? +raw : 0, set } });   // set=false: 비운 칸 (카드수수료 자동 포함) → 저장 안 함, 다음에도 빈 칸
   const vi = q('#cVat');
@@ -1761,10 +1763,17 @@ function costCalc(estOv){                                            // estOv: �
     pvSet(a, pv); if(pv){ x.amt = pv; PVK['ex:'+k] = 1 } });
   const hqT0 = hqLast(d.hq), hqT = hqT0 || (pvOk ? PV.hq||0 : 0); if(!hqT0 && hqT) PVK.hq = 1;   // 본사 주문을 한 주도 안 적었으면 지난달 총액
   const exT = d.extra.reduce((a,x)=>a+x.amt,0);
-  let prevHq = 0;                                                     // 증액 = 그 주 누계금액 − 앞에서 마지막으로 적은 누계금액
-  document.querySelectorAll('[data-hqinc]').forEach(td=>{ const a = numIn((document.querySelector(`[data-hq="${td.dataset.hqinc}"]`)||{}).value);
-    if(!a){ td.textContent = ''; return }
-    const inc = a - prevHq; td.textContent = (inc<0?'−':'')+won(Math.abs(inc)); td.className = 'n'+(inc<0?' out':''); prevHq = a });
+  /* 본사 주문 줄: 주(그 달 몇째 주) · 증액(날짜 순으로 앞 줄보다 늘어난 금액) · 지난달 비례 비교(지난달 총액 × 날짜/그 달 날수) */
+  { const wks = monWeeks(costMon), [yy,mm] = costMon.split('-').map(Number), dim = new Date(yy,mm,0).getDate(), pHq = pvOk ? (PV.hq||0) : 0;
+    const rs = [...document.querySelectorAll('[data-hqr]')].map(r=>({ r, d:r.querySelector('[data-hqd]').value, a:numIn(r.querySelector('[data-hq]').value) }));
+    rs.forEach(x=>{ const w = x.d ? wks.indexOf(monOf(x.d)) : -1; x.r.querySelector('[data-hqw]').textContent = w>=0 ? (w+1)+'주' : '' });
+    let prevA = 0;
+    rs.filter(x=>x.d && x.a).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0).forEach(x=>{ const inc = x.a - prevA; prevA = x.a;
+      let cmp = '';
+      if(pHq && x.d.slice(0,7)===costMon){ const g = Math.round(x.a - pHq * (+x.d.slice(8,10)) / dim);
+        cmp = `<br><span style="font-size:10.5px;font-weight:600;color:${g>0?'#c62828':g<0?'#2e7d32':'#9aa0a8'}" title="지난달 총액 ${won(pHq)}원을 날짜 비례로 나눈 금액과 비교">비례 ${g>0?'+':g<0?'−':''}${chun(Math.abs(g))}</span>` }
+      x.td = x.r.querySelector('[data-hqinc]'); x.td.innerHTML = `${inc<0?'−':''}${chun(Math.abs(inc))}${cmp}`; x.td.className = 'n'+(inc<0?' out':'') });
+    rs.filter(x=>!(x.d && x.a)).forEach(x=>{ x.r.querySelector('[data-hqinc]').innerHTML = '' }); }
   const vi = document.getElementById('cVat'), vat = vi.dataset.auto ? Math.round(sales*VAT_RATE) : d.vat;
   if(vi.dataset.auto && document.activeElement!==vi) vi.value = fmtIn(vat);
   const uv = id => { const i = document.getElementById(id); return i.dataset.auto ? +i.dataset.av||0 : numIn(i.value) };
@@ -1865,6 +1874,9 @@ function bindCost(){
   if(!UTIL){ if(!utilBusy) utilLoad(); return }
   const v = document.getElementById('view');
   v.oninput = e => { const i = e.target; if(i.tagName!=='INPUT') return;   // 달 고르기(select)는 저장 안 한 내용으로 치지 않음
+    const hr = i.closest('[data-hqr]'), all = [...document.querySelectorAll('[data-hqr]')];
+    if(hr && hr===all[all.length-1] && (numIn(hr.querySelector('[data-hq]').value) || hr.querySelector('[data-hqm]').value.trim())){   // 본사 주문 마지막 줄에 적으면 새 빈 줄
+      const t = document.createElement('tbody'); t.innerHTML = hqRow(todayK().slice(0,7)===costMon ? todayK() : '', 0, ''); hr.after(t.firstElementChild) }
     if(i.matches('input.n')){ const pos = i.value.length - i.selectionStart; const r = rawIn(i); i.value = r==='' ? '' : won(+r); try{ const p2 = Math.max(0, i.value.length-pos); i.setSelectionRange(p2,p2) }catch(_){} }   // 0 도 그대로 남김
     if(['cElec','cWater','cIns','cVat'].concat(AUTO_EX.map(a=>a.id)).indexOf(i.id)>=0){ const h = document.getElementById(i.id+'H'), b = document.getElementById(i.id+'Auto');
       if(rawIn(i)===''){ i.dataset.auto='1'; if(h) h.textContent = h.dataset.ah||'자동'; if(b) b.style.display='none' }   // 다 지우면 자동으로 (고지서가 없으면 지난달 값)
