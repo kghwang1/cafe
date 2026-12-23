@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.14">
+<meta name="app-version" content="2026-12-23.15">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -427,7 +427,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.14';
+const APP_VERSION = '2026-12-23.15';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1000,7 +1000,29 @@ function hrPayCard(ml){
   return head(span)+`<table class="ws" style="margin-top:8px"><thead><tr><th class="nw">직원</th><th class="n">일수</th><th class="n">근로시간/주당근무</th><th class="n">실지급액</th><th class="n">매출 대비</th></tr></thead><tbody>
     ${list.map(x=>`<tr><td class="nw">${hrDot(x)}${esc(x.name)}${x.confirmedAt?' <span class="badge b-ok">확정</span>':''}</td><td class="n">${x.days||0}</td><td class="n">${hrs(x.paid)}/${(a=>a==null?'-':hrs(a))(perWk(x))}${ctrLine(x)}</td><td class="n"><b>₩ ${won(amt(x))}</b></td><td class="n">${ratio(amt(x), salesOf[x.id])}</td></tr>`).join('')}
     <tr class="sub"><td>합계</td><td class="n">${tD}</td><td class="n">${hrs(tM)}</td><td class="n">₩ ${won(tP)}</td><td class="n">${ratio(tP, tS)}</td></tr></tbody></table>
-    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 끝난 주(월~일)의 근로시간을 그 주 수로 나눈 값이고, 진행 중인 주는 빠집니다(끝난 주가 없으면 -). 아래 줄은 주 계약시간과, 주당근무가 계약보다 많으면 <span style="color:#c62828">+초과 시간</span>, 적으면 <span style="color:#1565c0">−모자란 시간</span>입니다. 실지급액은 기본급·추가근무·주휴수당을 더한 뒤 보험료 공제를 뺀 금액으로, 근무·급여 명세서의 실지급액과 같습니다. 매출 대비는 실지급액을 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">근무·급여 앱의 급여 계산과 같은 값입니다. 근로시간은 휴게시간을 뺀 시간이고, 주당근무는 끝난 주(월~일)의 근로시간을 그 주 수로 나눈 값이고, 진행 중인 주는 빠집니다(끝난 주가 없으면 -). 아래 줄은 주 계약시간과, 주당근무가 계약보다 많으면 <span style="color:#c62828">+초과 시간</span>, 적으면 <span style="color:#1565c0">−모자란 시간</span>입니다. 실지급액은 기본급·추가근무·주휴수당을 더한 뒤 보험료 공제를 뺀 금액으로, 근무·급여 명세서의 실지급액과 같습니다. 매출 대비는 실지급액을 2번의 그 직원 매출로 나눈 값입니다. 관리자가 아직 확인하지 않은 근무와 진행 중인 주의 주휴수당은 빠져 있어 달이 끝나면 바뀔 수 있습니다.</p>${hrWeekCost(list)}</div>`;
+}
+/* 3번 급여 아래 — 주간 직원비용: 주(월~일, 그 달 날짜만)마다 근무 기록 × 시급(기본·추가·교육·행사·시급 종류) + 그 주 주휴수당. 보험료 공제 전 금액 */
+function hrWeekCost(list){
+  const wks = monWeeks(hrMon), row = {}; wks.forEach(k=>row[k] = { min:0, pay:0, juhu:0, n:new Set() });
+  const wageOf = (x, kd) => kd==='ot' ? (x.otWage||x.wage) : kd==='edu' ? (x.eduWage||x.wage) : kd==='evt' ? (x.evtWage||x.wage)
+    : /^w:/.test(kd||'') ? (((x.cust||[]).find(c=>'w:'+c.k===kd)||{}).wage || x.wage) : x.wage;
+  list.forEach(x=>{ (x.shifts||[]).forEach(f=>{ const k = monOf(isoOf(new Date(+f.start))), r = row[k]; if(!r) return;
+      r.min += +f.paid||0; r.pay += Math.floor((+f.paid||0) * (wageOf(x, f.kind)||0) / 60); r.n.add(x.id) });
+    (x.juhuWeeks||[]).forEach(j=>{ if(!j.amount) return; const k = monOf(isoOf(new Date(+j.week + 12*36e5))), r = row[k]; if(r) r.juhu += j.amount }) });
+  const salesOf = k => [0,1,2,3,4,5,6].map(i=>dayOfWeek(k,i)).filter(d=>d.slice(0,7)===hrMon && SALES[d]).reduce((a,d)=>a+sTotal(d),0);
+  const hrs = m => (Math.round(m/6)/10).toLocaleString('ko-KR');
+  const tot = { min:0, pay:0, juhu:0, sales:0 };
+  const body = wks.map((k,i)=>{ const r = row[k], c = r.pay + r.juhu, sv = salesOf(k); tot.min += r.min; tot.pay += r.pay; tot.juhu += r.juhu; tot.sales += sv;
+    if(!r.min && !r.juhu) return '';
+    return `<tr><td class="nw">${i+1}주 <span class="hint" style="margin:0">${wkRange(hrMon,k).split(' ~ ').map(x=>+x.slice(3)).join('~')}</span></td><td class="n">${hrs(r.min)}<span class="hint" style="margin:0"> · ${r.n.size}명</span></td>
+      <td class="n"><b>₩ ${chun(c)}</b>${r.juhu?`<br><span class="hint" style="margin:0">주휴 ${chun(r.juhu)}</span>`:''}</td><td class="n">${sv?Math.round(c/sv*100)+'%':'-'}</td></tr>` }).join('');
+  if(!body) return '';
+  const tc = tot.pay + tot.juhu;
+  return `<h3 style="font-size:14px;margin:16px 0 6px">주간 직원비용 <span class="hint" style="display:inline">금액 천원 · 보험료 공제 전</span></h3>
+    <table class="ws"><thead><tr><th class="nw">주</th><th class="n">근로시간</th><th class="n">직원비용</th><th class="n">매출 대비</th></tr></thead><tbody>${body}
+    <tr class="sub"><td>합계</td><td class="n">${hrs(tot.min)}</td><td class="n">₩ ${chun(tc)}</td><td class="n">${tot.sales?Math.round(tc/tot.sales*100)+'%':'-'}</td></tr></tbody></table>
+    <p class="hint" style="margin:6px 0 0">주마다 관리자가 확인한 근무시간 × 시급(추가근무·교육·행사 시급 따로)에 그 주 주휴수당을 더한 금액입니다. 매출 대비는 그 주(이 달 날짜만) 매출에 대한 비율입니다. 주휴수당은 주가 끝나야 들어가서 진행 중인 주는 적게 나옵니다.</p>`;
 }
 function hrCal(days){
   const box = document.getElementById('hrCal'); if(!box) return;
