@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.3">
+<meta name="app-version" content="2026-12-23.4">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -426,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.3';
+const APP_VERSION = '2026-12-23.4';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1697,7 +1697,7 @@ function costCalc(){
   const ci = document.getElementById('cCard'), cardV = Math.round(sales*CARD_RATE);   // 카드수수료 자동 = 매출의 0.4%
   if(ci && ci.dataset.auto){ if(document.activeElement!==ci) ci.value = fmtIn(cardV); d.extra.forEach(x=>{ if(exKey(x.name)===exKey(CARD_NAME)) x.amt = cardV }) }
   /* 비어 있는 칸 = 지난달 값으로 임시 계산 (보라색 글자). 직접 넣으면 그 값으로 바뀜. 저장해도 빈 칸은 비어 있는 채로 남음 */
-  const PV = COST && COST.prev ? totCalc(COST.prev) : null, pvOk = PV && !PV.err;
+  const PV = COST && COST.prev ? totChain(COST.chain).pop() : null, pvOk = PV && !PV.err;   // 전달 (그 달도 빈 칸은 그 전 달 값으로 이어 채운 값)
   const pvSet = (i, v) => { if(!i) return; i.classList.toggle('pv', !!v); i.placeholder = v ? won(v) : '0'; i.title = v ? '지난달 값 (임시) — 금액을 넣으면 바뀜' : '' };
   const PVK = {};                                                     // 임시 값을 쓴 항목 (요약 표 보라색)
   document.querySelectorAll('[data-exr]').forEach((r,k)=>{ const a = r.querySelector('[data-exa]'), x = d.extra[k]; if(!x || a.id==='cCard') return;
@@ -1741,9 +1741,10 @@ function costCalc(){
 }
 async function costLoad(){
   costBusy = true;
-  try{ const pm = prevMon(costMon), hasP = costMonths().indexOf(pm)>=0;   // 전달 — 증감 비교용 (영업 전 달은 없음)
-    const [j, pj] = await Promise.all([api('/cost?month='+costMon), hasP ? api('/cost?month='+pm).catch(()=>null) : null]);
-    const dd = normCost(j.data); COST = { month:costMon, data:dd, pay:j.pay, prev: pj ? { m:pm, data:pj.data||{}, pay:pj.pay } : null }; }
+  try{ const pms = costMonths().filter(m=>m<costMon).sort();          // 앞선 달 모두 — 빈 칸을 지난달(그 달도 비었으면 그 전 달…) 값으로 이어 채우려고
+    const [j, ...ps] = await Promise.all([api('/cost?month='+costMon)].concat(pms.map(m=>api('/cost?month='+m).then(x=>({ m, data:x.data||{}, pay:x.pay }), e=>({ m, err:e.message })))));
+    const dd = normCost(j.data), pm = prevMon(costMon), last = ps.length && ps[ps.length-1].m===pm ? ps[ps.length-1] : null;
+    COST = { month:costMon, data:dd, pay:j.pay, prev: last, chain: ps }; }
   catch(e){ COST = { month:costMon, err:'불러오지 못했습니다: '+e.message }; }   // 실패해도 그 달로 표시 (다시 불러오기 반복 방지)
   costBusy = false; costDirty = false;
   if(tab==='cost') render();
@@ -1808,7 +1809,9 @@ function totCalc(r, P){
   }
   return o;
 }
-const totRows = () => TOT.rows.map((r,i)=>totCalc(r, i ? totCalc(TOT.rows[i-1]) : null));   // 달마다 바로 앞 달 저장값으로 빈 칸 채움
+/* 달마다 바로 앞 달 값(그 달도 임시였으면 그 임시 값)으로 빈 칸 채움 — 몇 달을 비워도 마지막으로 적은 값이 이어짐. 달이 빠지면(앞 달 자료 없음) 끊김 */
+const totChain = list => { let P = null, pm = ''; return (list||[]).map(r=>{ const o = totCalc(r, P && pm===prevMon(r.m) ? P : null); P = o; pm = r.m; return o }) };
+const totRows = () => totChain((TOT.pre||[]).concat(TOT.rows)).slice(-TOT.rows.length);
 function totDraw(){                              // 누계 — 월별 지출을 항목별로 쌓은 영역 그래프
   const cv = document.getElementById('tC1'); if(!cv || !TOT) return;
   salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts = [];
@@ -1893,8 +1896,10 @@ function vTotal(){
 }
 async function totLoad(){
   totBusy = true; const y = totYear;
-  const res = await Promise.all(totMonths(y).map(m=>api('/cost?month='+m).then(j=>({m, data:j.data||{}, pay:j.pay}), e=>({m, err:e.message}))));
-  TOT = { year:y, rows:res }; totBusy = false;
+  const get = m => api('/cost?month='+m).then(j=>({m, data:j.data||{}, pay:j.pay}), e=>({m, err:e.message}));
+  const pre = costMonths().filter(m=>m < y+'-01').sort();               // 그 해 앞 달들 — 1월 빈 칸도 지난해 값으로 이어 채움
+  const [res, pr] = await Promise.all([Promise.all(totMonths(y).map(get)), Promise.all(pre.map(get))]);
+  TOT = { year:y, rows:res, pre:pr }; totBusy = false;
   if(tab==='total') render();
 }
 function bindTotal(){
