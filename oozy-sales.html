@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.13">
+<meta name="app-version" content="2026-12-23.14">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -388,6 +388,7 @@ ol.steps small{color:var(--mute);display:block}
 .dlt{width:1%;font-size:11.5px;white-space:nowrap;text-align:right;padding-left:2px!important;padding-right:2px!important;font-variant-numeric:tabular-nums}   /* 지출분석 — 전달 대비 증감 */
 .cmin input.n{min-width:90px}.cmin td .hint{font-size:11.5px}
 input.pv::placeholder{color:#2e7d32;opacity:1;font-weight:600;font-style:italic;text-decoration:underline}.pvt{color:#2e7d32!important;font-weight:600;font-style:italic;text-decoration:underline}tr.pvr td{color:#2e7d32;font-style:italic}tr.pvr td:nth-child(2){text-decoration:underline}tr.pvr td span{color:#2e7d32!important}   /* 지출분석 — 지난달 값으로 임시 계산한 칸 */
+.nowt{color:#e65100;font-size:.88em;font-weight:600}   /* (현재) — 이 달이 끝나기 전 바뀌는 값 */
 .tsec td{background:#eef1f6;font-weight:700;font-size:12.5px;color:var(--ink2);padding:6px 8px}   /* 누계 표 — 매출/지출 구분 줄 */
 .sumh th{background:#f5f6f9;font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}.sumh th.n{text-align:right}   /* 요약 표 — 매출 계 아래 머리줄 */
 .sumr td,.sumr td b{color:#c62828}
@@ -426,7 +427,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.13';
+const APP_VERSION = '2026-12-23.14';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1587,11 +1588,11 @@ const AUTO_EX = [
 const CARD_NAME = '카드수수료';
 const autoOf = n => AUTO_EX.find(a=>exKey(a.n)===exKey(n));
 const autoRow = (x, stot, A) => { const au = !x.set;
-  return `<tr data-exr><td>${esc(A.n)}<input type="hidden" data-exn value="${esc(A.n)}"><br><span class="hint" style="margin:0" id="${A.id}H" data-ah="${esc(A.ah)}">${au?esc(A.ah):'직접 입력'}</span></td>
+  return `<tr data-exr><td><span class="nowt" data-now="${A.id}"></span>${esc(A.n)}<input type="hidden" data-exn value="${esc(A.n)}"><br><span class="hint" style="margin:0" id="${A.id}H" data-ah="${esc(A.ah)}">${au?esc(A.ah):'직접 입력'}</span></td>
     <td><input type="text" class="n" inputmode="numeric" data-exa id="${A.id}" data-rate="${A.r}" value="${au?fmtIn(Math.round(stot*A.r)):fmtZ(x.amt)}" placeholder="0" data-auto="${au?1:''}"></td>
     <td class="dlt"><span data-dex></span><button class="btn g sm" id="${A.id}Auto" data-autobtn="${A.id}" title="자동 계산으로 되돌리기" style="${au?'display:none':''}">${A.btn}</button></td></tr>` };
 const EX_DEF = ['카드수수료','우지오더 수수료','인터넷','세콤','로얄티','세무비','음악사용료','앱 이용료','기타재료'];
-const EX_AMT = { '로얄티': 150000, '음악사용료': 11700, '앱 이용료': 10000 };   // 음악사용료 = 브랜드라디오 7,700(VAT 포함) + 공연권료 4,000 (20평 · 1등급)                          // 기본 금액이 있는 항목 — 안 적은 달은 이 금액 (월세처럼, 고쳐 쓸 수 있음)
+const EX_AMT = { '로얄티': 150000, '세무비': 110000, '음악사용료': 11700, '앱 이용료': 10000 };   // 음악사용료 = 브랜드라디오 7,700(VAT 포함) + 공연권료 4,000 (20평 · 1등급)                          // 기본 금액이 있는 항목 — 안 적은 달은 이 금액 (월세처럼, 고쳐 쓸 수 있음)
 const EX_LAST = '기타재료';                                   // 늘 맨 마지막 (따로 추가한 항목은 그 앞)
 const exOrder = names => names.filter(n=>n!==EX_LAST).concat(names.indexOf(EX_LAST)>=0 ? [EX_LAST] : []);
 const exKey = n => String(n||'').replace(/\s+/g,'');
@@ -1656,16 +1657,16 @@ function vCost(){
 
     <h3 style="font-size:14px;margin:18px 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
-    <tr class="sub"><td>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
+    <tr class="sub"><td><span class="nowt" data-now="pay"></span>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
     <table class="cmin" style="margin-top:6px"><tbody>
-      <tr><td>보험료 <span class="hint" style="display:inline">(공단 납부 총액)</span><br><span class="hint" style="margin:0" id="cInsH" data-ah="자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}">${d.ins==null?`자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}`:'직접 입력'}</span></td>
+      <tr><td><span class="nowt" data-now="cIns"></span>보험료 <span class="hint" style="display:inline">(공단 납부 총액)</span><br><span class="hint" style="margin:0" id="cInsH" data-ah="자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}">${d.ins==null?`자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}`:'직접 입력'}</span></td>
         <td><input type="text" class="n" inputmode="numeric" id="cIns" value="${d.ins==null?fmtIn(insAuto(pay)):fmtZ(d.ins)}" placeholder="0" data-auto="${d.ins==null?1:''}" data-av="${insAuto(pay)}"></td>
         <td class="dlt"><span data-dk="ins"></span><button class="btn g sm" id="cInsAuto" title="자동 계산(근로자 몫 + 사업주 몫)으로 되돌리기" style="${d.ins==null?'display:none':''}">자동</button></td></tr></tbody></table>
 
     <h3 style="font-size:14px;margin:18px 0 6px">공과금 · 기타 <span class="hint" style="display:inline">( ) 전달 대비</span></h3>
     <table class="cmin"><tbody>
       <tr><td>월세<br><span class="hint" style="margin:0">기본 1,100,000원</span></td><td><input type="text" class="n" inputmode="numeric" id="cRent" value="${fmtZ(d.rent==null?RENT_DEF:d.rent)}" placeholder="0" style="min-width:96px"></td><td class="dlt"><span data-dk="rent"></span></td></tr>
-      <tr><td>부가가치세<br><span class="hint" style="margin:0" id="cVatH" data-ah="매출의 10% 자동">${d.vat==null?'매출의 10% 자동':'직접 입력'}</span></td>
+      <tr><td><span class="nowt" data-now="cVat"></span>부가가치세<br><span class="hint" style="margin:0" id="cVatH" data-ah="매출의 10% 자동">${d.vat==null?'매출의 10% 자동':'직접 입력'}</span></td>
         <td><input type="text" class="n" inputmode="numeric" id="cVat" value="${d.vat==null?fmtIn(Math.round(stot*VAT_RATE)):fmtZ(d.vat)}" placeholder="0" data-auto="${d.vat==null?1:''}"></td><td class="dlt"><span data-dk="vat"></span><button class="btn g sm" id="cVatAuto" title="매출의 10%로 되돌리기" style="${d.vat==null?'display:none':''}">10%</button></td></tr>
       ${uRow('cElec','전기세', d.elec, ua.elec, ua.eok ? (ua.en ? `전기요금 탭 ${ua.en}건 자동` : '전기요금 탭에 이 달 기록 없음') : '전기요금 자료를 못 불러옴')}
       ${uRow('cWater','수도세', d.water, ua.water, ua.wok ? (ua.wn ? `수도요금 탭 ${W_B} 몫 자동` : '수도요금 탭에 이 달 고지서 없음') : '수도요금 자료를 못 불러옴')}
@@ -1733,14 +1734,19 @@ function costCalc(){
     const t = r.querySelector('[data-exn]').value.trim(), n = EX_DEF.find(k=>exKey(k)===exKey(t)) || t;
     const a = r.querySelector('[data-exa]'), v = a.classList.contains('pv') ? (PV.extra[n]||0) : numIn(a.value);   // (빈 칸·0원 모두 0)
     td.innerHTML = PV && !PV.err && n ? dltTxt(v, PV.extra[n]||0) : '' });
-  const rows = [['본사 주문',hqT,PVK.hq],['급여',pay],['보험료',d.ins],['월세',d.rent,PVK.rent],['부가가치세',vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
-    .concat(d.extra.map((x,k)=>[x.name||'(이름 없음)',x.amt,PVK['ex:'+k],x]).filter(r=>r[3].name||r[3].amt));
+  /* 이 달이 아직 안 끝났으면(다음 달 1일 전) 급여·매출에 따라 바뀌는 항목에 '(현재)' — 자동 계산일 때만 */
+  const isCur = costMon >= todayK().slice(0,7), autoOn = id => { const i = document.getElementById(id); return !!(i && i.dataset.auto) };
+  const nowOn = k => isCur && (k==='pay' || k==='sales' || autoOn(k));
+  document.querySelectorAll('[data-now]').forEach(sp=>{ sp.textContent = nowOn(sp.dataset.now) ? '(현재)' : '' });
+  const nl = (k, t) => (nowOn(k) ? '(현재)' : '') + t;
+  const rows = [['본사 주문',hqT,PVK.hq],[nl('pay','급여'),pay],[nl('cIns','보험료'),d.ins],['월세',d.rent,PVK.rent],[nl('cVat','부가가치세'),vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
+    .concat(d.extra.map((x,k)=>{ const A = autoOf(x.name); return [A ? nl(A.id, A.n) : (x.name||'(이름 없음)'),x.amt,PVK['ex:'+k],x] }).filter(r=>r[3].name||r[3].amt));
   const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
   /* 지난달 대비 (천원) — good: 늘면 좋은 값(매출·남은 금액)은 초록, 지출은 늘면 빨강 */
   const gk = (cur, prev, good) => { if(!pvOk) return ''; const g = Math.floor(cur/1000) - Math.floor(prev/1000);
     return ` <span style="font-size:11px;font-weight:600;white-space:nowrap;color:${!g?'#9aa0a8':g>0?'#c62828':'#2e7d32'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
   document.getElementById('cSum').innerHTML = `<table><tbody>
-    <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
+    <tr class="sumu sumr"><td><b>${nl('sales','매출 계')}</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumh"><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율</th></tr>
     ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:12px;word-break:keep-all">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
