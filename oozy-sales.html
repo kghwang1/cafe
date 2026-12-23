@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.15">
+<meta name="app-version" content="2026-12-23.16">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -389,6 +389,7 @@ ol.steps small{color:var(--mute);display:block}
 .cmin input.n{min-width:90px}.cmin td .hint{font-size:11.5px}
 input.pv::placeholder{color:#2e7d32;opacity:1;font-weight:600;font-style:italic;text-decoration:underline}.pvt{color:#2e7d32!important;font-weight:600;font-style:italic;text-decoration:underline}tr.pvr td{color:#2e7d32;font-style:italic}tr.pvr td:nth-child(2){text-decoration:underline}tr.pvr td span{color:#2e7d32!important}   /* 지출분석 — 지난달 값으로 임시 계산한 칸 */
 .nowt{color:#e65100;font-size:.88em;font-weight:600}   /* (현재) — 이 달이 끝나기 전 바뀌는 값 */
+.card.estc{background:#f1f7ff;border-color:#cfe0f5}   /* 지출예상 카드 — 연한 바탕 */
 .tsec td{background:#eef1f6;font-weight:700;font-size:12.5px;color:var(--ink2);padding:6px 8px}   /* 누계 표 — 매출/지출 구분 줄 */
 .sumh th{background:#f5f6f9;font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}.sumh th.n{text-align:right}   /* 요약 표 — 매출 계 아래 머리줄 */
 .sumr td,.sumr td b{color:#c62828}
@@ -427,7 +428,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.15';
+const APP_VERSION = '2026-12-23.16';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1620,7 +1621,7 @@ const exOrder = names => names.filter(n=>n!==EX_LAST).concat(names.indexOf(EX_LA
 const exKey = n => String(n||'').replace(/\s+/g,'');
 const exWithDef = ex => { ex = (ex||[]).slice(); const out = EX_DEF.map(n=>{ const i = ex.findIndex(x=>exKey(x.name)===exKey(n)); return i<0 ? {name:n, amt:0} : ex.splice(i,1)[0] });
   const last = out.pop(); return out.concat(ex, [last]) };   // 기본 항목 → 따로 추가한 항목 → 기타재료
-let costMon = '', COST = null, costBusy = false, costDirty = false;
+let costMon = '', COST = null, costBusy = false, costDirty = false, costEst = false;   // costEst: 지출예상 보기 (이 달이 끝나기 전만)
 function costMonths(){
   const s = new Set(sMonths().filter(m=>m!=='ALL')); s.add(todayK().slice(0,7));
   return [...s].sort().reverse();
@@ -1653,7 +1654,7 @@ function vCost(){
     <b>기간</b>
     <select id="cMon" style="width:auto;min-width:140px;font-size:15px">${ms.map(m=>`<option value="${m}" ${m===mon?'selected':''}>${m.slice(0,4)}년 ${(+m.slice(5,7))}월</option>`).join('')}</select>
     <span class="hint" style="margin:0" id="cStat"></span>
-    ${COST && COST.month===mon && !COST.err ? `<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="hint" style="margin:0" id="cMsg">${(COST.data||{}).at?'마지막 저장 '+new Date(COST.data.at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span><button class="btn" id="cSave">저장</button></span>` : ''}</div>`;
+    ${COST && COST.month===mon && !COST.err ? `<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="hint" style="margin:0" id="cMsg">${(COST.data||{}).at?'마지막 저장 '+new Date(COST.data.at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span>${mon>=todayK().slice(0,7) ? `<button class="btn${costEst?'':' g'}" id="cEst">${costEst?'예상 끄기':'지출예상'}</button>` : ''}${costEst?'':'<button class="btn" id="cSave">저장</button>'}</span>` : ''}</div>`;
   if(!COST || COST.month!==mon || (!UTIL && !COST.err)) return head+`<div class="card"><p class="hint" style="margin:0">불러오는 중...</p></div>`;
   if(COST.err) return head+`<div class="card"><p class="out" style="margin:0 0 10px">${esc(COST.err)}</p>
     ${/알 수 없는 요청/.test(COST.err)?'<p class="hint">지출분석 저장 기능이 아직 서버에 없습니다. Cloudflare의 oozy-work에 새 worker.js를 배포해 주세요.</p>':''}
@@ -1666,7 +1667,7 @@ function vCost(){
   const pay = COST.pay || { total:0, staff:[] };
   return head + `
   <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
-  <div class="card"><h2>${mlab} 지출</h2>
+  <div class="card${costEst?' estc':''}"><h2>${costEst?'(예상) ':''}${mlab} 지출</h2>
     <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 <b>실지급액</b>(주휴 포함, 보험료 공제를 뺀 금액)을, 보험료는 공단에 내는 총액(직원 급여에서 뗀 근로자 몫 + 사업주 몫 어림값, 고지서 금액이 오면 그 금액으로 고쳐 쓰세요)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
     <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 주별 누계</span></h3>
     <table><thead><tr><th>주</th><th>기간</th><th class="n" style="width:30%">누계금액</th><th class="n" style="width:20%">증액</th><th style="min-width:72px">메모</th></tr></thead><tbody>
@@ -1703,7 +1704,7 @@ function vCost(){
     <table style="margin-top:16px"><tbody><tr class="tot"><td>지출 계</td><td class="n" id="cCost"></td><td class="dlt" data-dk="cost"></td></tr></tbody></table>
   </div>
 
-  <div class="card"><h2>${mlab} 요약</h2><div id="cSum"></div></div>`;
+  <div class="card${costEst?' estc':''}"><h2>${costEst?'(예상) ':''}${mlab} 요약</h2><div id="cSum"></div></div>`;
 }
 const prevMon = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') };
 /* 전달 대비 증감 — '(+ 12,000)' 늘면(+) 빨강, 줄면(−) 초록 */
@@ -1724,7 +1725,15 @@ function costCollect(){
 }
 function costCalc(){
   if(!document.getElementById('cCost')) return;
-  const sEl = document.getElementById('cSales'), d = costCollect(), sales = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
+  const sEl = document.getElementById('cSales'), d = costCollect(), salesA = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
+  /* 지출예상: 매출 = 지금까지 실제 매출 + 남은 날(마지막 매출 기록 다음 날 ~ 말일) × 이 달 하루 평균 (기록이 없으면 전달 하루 평균) */
+  const EST = costEst && costMon >= todayK().slice(0,7);
+  const ES = (()=>{ if(!EST) return null;
+    const [y,m] = costMon.split('-').map(Number), last = new Date(y,m,0).getDate(), ds = sDays().filter(x=>x.slice(0,7)===costMon);
+    const lastD = ds.length ? +ds[ds.length-1].slice(8,10) : 0, rem = last - lastD;
+    const pds = sDays().filter(x=>x.slice(0,7)===prevMon(costMon)), avg = sdays ? salesA/sdays : (pds.length ? pds.reduce((a,x)=>a+sTotal(x),0)/pds.length : 0);
+    return { rem, avg, add: Math.round(rem*avg) }; })();
+  const sales = EST ? salesA + ES.add : salesA;
   AUTO_EX.forEach(A=>{ const ci = document.getElementById(A.id), v = Math.round(sales*A.r);   // 매출 비율 자동 (카드수수료·우지오더 수수료)
     if(ci && ci.dataset.auto){ if(document.activeElement!==ci) ci.value = fmtIn(v); d.extra.forEach(x=>{ if(exKey(x.name)===exKey(A.n)) x.amt = v }) } });
   /* 비어 있는 칸 = 지난달 값으로 임시 계산 (초록 밑줄 글자). 직접 넣으면 그 값으로 바뀜. 저장해도 빈 칸은 비어 있는 채로 남음 */
@@ -1747,10 +1756,15 @@ function costCalc(){
   ['cElec','cWater','cIns'].forEach(id=>{ const i = document.getElementById(id); if(i.dataset.auto && document.activeElement!==i) i.value = fmtIn(+i.dataset.av||0) });
   [['cElec','elec'],['cWater','water'],['cRent','rent']].forEach(([id,k])=>{ const i = document.getElementById(id), pv = pvOk && !d[k] && rawIn(i)==='' ? (PV[k]||0) : 0;   // 고지서가 아직 없거나 비운 칸 (0원을 적으면 0)
     pvSet(i, pv); if(pv){ d[k] = pv; PVK[k] = 1 } });
-  const cost = hqT + pay + d.ins + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
-  document.getElementById('cHqT').innerHTML = PVK.hq ? `<span class="pvt" title="지난달 총액 (임시)">${won(hqT)}원</span>` : won(hqT)+'원';
+  /* 지출예상: 급여·보험료(자동)·본사 주문은 달 중간이라 덜 쌓였으므로 지난달 금액과 지금 금액 중 큰 쪽 */
+  let payE = pay, hqE = hqT, insE = d.ins;
+  if(EST && pvOk){ payE = Math.max(pay, PV.pay||0); hqE = Math.max(hqT, PV.hq||0); if(document.getElementById('cIns').dataset.auto) insE = Math.max(d.ins, PV.ins||0) }
+  d.ins = insE;
+  if(EST){ document.getElementById('cPay').textContent = won(payE)+'원'; document.getElementById('cIns').value = fmtIn(insE) }
+  const cost = hqE + payE + d.ins + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
+  document.getElementById('cHqT').innerHTML = PVK.hq ? `<span class="pvt" title="지난달 총액 (임시)">${won(hqE)}원</span>` : won(hqE)+'원';
   document.getElementById('cCost').innerHTML = won(cost)+'원'+(Object.keys(PVK).length ? '<br><span class="pvt" style="font-size:11px;font-weight:400">초록 밑줄 = 지난달 값 포함</span>' : '');
-  const cur = { hq:hqT, pay, ins:d.ins, rent:d.rent, vat, elec:d.elec, water:d.water, cost };
+  const cur = { hq:hqE, pay:payE, ins:d.ins, rent:d.rent, vat, elec:d.elec, water:d.water, cost };
   document.querySelectorAll('[data-dk]').forEach(td=>{ const k = td.dataset.dk; td.innerHTML = PV && !PV.err ? dltTxt(cur[k], PV[k]) : '' });
   document.querySelectorAll('[data-exr]').forEach(r=>{ const td = r.querySelector('[data-dex]'); if(!td) return;
     const t = r.querySelector('[data-exn]').value.trim(), n = EX_DEF.find(k=>exKey(k)===exKey(t)) || t;
@@ -1759,23 +1773,24 @@ function costCalc(){
   /* 이 달이 아직 안 끝났으면(다음 달 1일 전) 급여·매출에 따라 바뀌는 항목에 '(현재)' — 자동 계산일 때만 */
   const isCur = costMon >= todayK().slice(0,7), autoOn = id => { const i = document.getElementById(id); return !!(i && i.dataset.auto) };
   const nowOn = k => isCur && (k==='pay' || k==='sales' || autoOn(k));
-  document.querySelectorAll('[data-now]').forEach(sp=>{ sp.textContent = nowOn(sp.dataset.now) ? '(현재)' : '' });
-  const nl = (k, t) => (nowOn(k) ? '(현재)' : '') + t;
-  const rows = [['본사 주문',hqT,PVK.hq],[nl('pay','급여'),pay],[nl('cIns','보험료'),d.ins],['월세',d.rent,PVK.rent],[nl('cVat','부가가치세'),vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
+  const TAG = EST ? '(예상)' : '(현재)';
+  document.querySelectorAll('[data-now]').forEach(sp=>{ sp.textContent = nowOn(sp.dataset.now) ? TAG : '' });
+  const nl = (k, t) => (nowOn(k) ? TAG : '') + t;
+  const rows = [[(EST?'(예상)':'')+'본사 주문',hqE,PVK.hq],[nl('pay','급여'),payE],[nl('cIns','보험료'),d.ins],['월세',d.rent,PVK.rent],[nl('cVat','부가가치세'),vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
     .concat(d.extra.map((x,k)=>{ const A = autoOf(x.name); return [A ? nl(A.id, A.n) : (x.name||'(이름 없음)'),x.amt,PVK['ex:'+k],x] }).filter(r=>r[3].name||r[3].amt));
   const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
   /* 지난달 대비 (천원) — good: 늘면 좋은 값(매출·남은 금액)은 초록, 지출은 늘면 빨강 */
   const gk = (cur, prev, good) => { if(!pvOk) return ''; const g = Math.floor(cur/1000) - Math.floor(prev/1000);
     return ` <span style="font-size:11px;font-weight:600;white-space:nowrap;color:${!g?'#9aa0a8':g>0?'#c62828':'#2e7d32'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
   document.getElementById('cSum').innerHTML = `<table><tbody>
-    <tr class="sumu sumr"><td><b>${nl('sales','매출 계')}</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
+    <tr class="sumu sumr"><td><b>${nl('sales','매출 계')}</b><span style="float:right">${sdays}${EST&&ES.rem?'+'+ES.rem:''}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumh"><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율</th></tr>
     ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:12px;word-break:keep-all">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
     <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><span style="float:left">₩</span><b>${chun(cost)}</b>${gk(cost, pvOk?PV.cost:0, false)}</td><td class="n">${pr(cost)}</td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumy"><td style="white-space:nowrap">남은 금액</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}${gk(left, pvOk?PV.left:0, true)}</td><td class="n">${pr(left)}</td></tr>
-  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
+  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${EST?`<p class="hint" style="margin:8px 0 0"><b>예상</b> 매출 = 지금까지 매출 ₩ ${won(salesA)} (${sdays}일) + 남은 ${ES.rem}일 × 하루 평균 ₩ ${won(ES.avg)}. 매출에 따라 바뀌는 항목(부가세·카드·우지오더 수수료)은 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로, 비어 있는 칸은 지난달 금액으로 계산했습니다. 기본값은 그대로입니다.</p>`:''}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
   const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
 }
 async function costLoad(){
@@ -1790,7 +1805,7 @@ async function costLoad(){
 }
 function bindCost(){
   const sel = document.getElementById('cMon');
-  sel.onchange = () => { if(costDirty && !confirm('저장하지 않은 내용이 있습니다. 다른 달로 넘어갈까요?')) { sel.value = costMon; return } costMon = sel.value; COST = null; render(); costLoad(); };
+  sel.onchange = () => { if(costDirty && !confirm('저장하지 않은 내용이 있습니다. 다른 달로 넘어갈까요?')) { sel.value = costMon; return } costMon = sel.value; COST = null; costEst = false; render(); costLoad(); };
   if(!COST || COST.month!==costMon){ if(!costBusy) costLoad(); return }
   if(COST.err){ document.getElementById('cRetry').onclick = () => { COST = null; render(); }; return }
   if(!UTIL){ if(!utilBusy) utilLoad(); return }
@@ -1810,7 +1825,11 @@ function bindCost(){
     ex.splice(at, 0, {name:'',amt:0}); COST.data.extra = ex; costDirty = true; render();   // 새 항목은 기타재료 바로 위
     const ns = document.querySelectorAll('[data-exn]'); if(ns[at]) ns[at].focus(); };
   document.querySelectorAll('[data-exdel]').forEach(b=>b.onclick=()=>{ COST.data = Object.assign({}, COST.data, costCollect()); COST.data.extra.splice(+b.dataset.exdel,1); costDirty = true; render(); });
-  document.getElementById('cSave').onclick = async () => {
+  const eb = document.getElementById('cEst'); if(eb) eb.onclick = () => { if(!costEst && costDirty && !confirm('저장하지 않은 내용이 있습니다. 저장하지 않고 예상을 볼까요? (적은 내용은 화면에 남아 있습니다)')) return;
+    COST.data = Object.assign({}, COST.data, costCollect()); costEst = !costEst; render() };
+  if(costEst){ document.querySelectorAll('#view .card input').forEach(i=>{ if(i.id!=='cMon') i.readOnly = true });
+    ['cAdd'].forEach(id=>{ const b = document.getElementById(id); if(b) b.style.display='none' }); document.querySelectorAll('[data-exdel],[data-autobtn],#cVatAuto,#cElecAuto,#cWaterAuto,#cInsAuto').forEach(b=>b.style.display='none'); }
+  if(document.getElementById('cSave')) document.getElementById('cSave').onclick = async () => {
     const b = document.getElementById('cSave'), msg = document.getElementById('cMsg'); b.disabled = true; msg.textContent = '저장 중...';
     try{ const cd = costCollect(); cd.extra = cd.extra.filter(x=> x.set || !EX_DEF.some(n=>exKey(n)===exKey(x.name))).map(x=>({ name:x.name, amt:x.amt }));
       const j = await api('/cost', { month:costMon, data:cd }); COST.data = normCost(j.data); costDirty = false; TOT = null; render();
