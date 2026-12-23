@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.2">
+<meta name="app-version" content="2026-12-23.3">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -426,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.2';
+const APP_VERSION = '2026-12-23.3';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1786,7 +1786,7 @@ function bindCost(){
 let totYear = '', TOT = null, totBusy = false;
 const totYears = () => { const s = new Set(sYears()); s.add(todayK().slice(0,4)); return [...s].sort().reverse() };
 const totMonths = y => costMonths().filter(m=>m.slice(0,4)===y).sort();
-function totCalc(r){
+function totCalc(r, P){
   const sales = sDays().filter(d=>d.slice(0,7)===r.m).reduce((a,d)=>a+sTotal(d),0);
   if(r.err) return { m:r.m, sales, err:r.err };
   const d = r.data || {}, hq = hqLast(d.hq), pay = (r.pay&&r.pay.total)||0;   // 본사 주문 = 마지막 주 누계금액
@@ -1796,13 +1796,23 @@ function totCalc(r){
   if(!extra[CARD_NAME] && !cardSet) extra[CARD_NAME] = Math.round(sales*CARD_RATE);   // 카드수수료 — 안 적었으면 매출의 0.4% (0원을 적은 달은 0)
   const ua = utilAuto(r.m), exT = Object.values(extra).reduce((a,b)=>a+b,0), elec = d.elec!=null && (d.elec || zOk(d)) ? d.elec : ua.elec, water = d.water!=null && (d.water || zOk(d)) ? d.water : ua.water;
   const ins = d.ins==null ? insAuto(r.pay) : d.ins;                     // 보험료 — 저장 안 했으면 공단 납부 총액 어림값 (근로자 몫 + 사업주 몫)
-  const cost = hq + pay + ins + rent + elec + water + vat + exT;
-  return { m:r.m, sales, hq, pay, ins, rent, elec, water, vat, extra, cost, left: sales - cost };
+  let cost = hq + pay + ins + rent + elec + water + vat + exT;
+  const o = { m:r.m, sales, hq, pay, ins, rent, elec, water, vat, extra, cost, left: sales - cost, pv:{} };
+  /* 누계 — 비어 있는 칸은 지난달 값으로 임시 계산 (지출분석과 같은 규칙, P = 지난달 저장값 계산) */
+  if(P && !P.err){
+    const set = n => (d.extra||[]).some(x=>exKey(x.name)===exKey(n) && (x.amt || zOk(d)));
+    EX_DEF.filter(n=>n!==CARD_NAME).forEach(n=>{ if(!set(n) && P.extra[n]){ o.extra[n] = P.extra[n]; o.pv['ex:'+n] = 1 } });
+    [['elec',d.elec],['water',d.water]].forEach(([k,v])=>{ if((v==null || (!zOk(d) && v===0)) && !o[k] && P[k]){ o[k] = P[k]; o.pv[k] = 1 } });
+    if(!hq && P.hq){ o.hq = P.hq; o.pv.hq = 1 }
+    o.cost = o.hq + pay + ins + rent + o.elec + o.water + vat + Object.values(o.extra).reduce((a,b)=>a+b,0); o.left = sales - o.cost;
+  }
+  return o;
 }
+const totRows = () => TOT.rows.map((r,i)=>totCalc(r, i ? totCalc(TOT.rows[i-1]) : null));   // 달마다 바로 앞 달 저장값으로 빈 칸 채움
 function totDraw(){                              // 누계 — 월별 지출을 항목별로 쌓은 영역 그래프
   const cv = document.getElementById('tC1'); if(!cv || !TOT) return;
   salesCharts.forEach(c=>{ try{ c.destroy() }catch(e){} }); salesCharts = [];
-  const rows = TOT.rows.map(totCalc);
+  const rows = totRows();
   let exNames = EX_DEF.slice(); rows.forEach(r=>{ if(!r.err) Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) }) }); exNames = exOrder(exNames);
   const items = [['본사 주문',r=>r.hq],['급여',r=>r.pay],['보험료',r=>r.ins],['월세',r=>r.rent],['전기세',r=>r.elec],['수도세',r=>r.water],['부가가치세',r=>r.vat]]
     .concat(exNames.map(n=>[n, r=>r.extra[n]||0]));
@@ -1836,13 +1846,13 @@ function vTotal(){
     <b>연도</b><select id="tYear" style="width:auto;min-width:120px;font-size:15px">${ys.map(y=>`<option value="${y}" ${y===totYear?'selected':''}>${y}년</option>`).join('')}</select>
     <span class="hint" style="margin:0">연간 누계 · 달별</span></div>`;
   if(!TOT || TOT.year!==totYear || !UTIL) return head + '<div class="card"><p class="hint" style="margin:0">불러오는 중...</p></div>';
-  const rows = TOT.rows.map(totCalc), ok = rows.filter(r=>!r.err);
+  const rows = totRows(), ok = rows.filter(r=>!r.err), anyPv = ok.some(r=>Object.keys(r.pv||{}).length);
   let exNames = EX_DEF.slice(); ok.forEach(r=>Object.keys(r.extra).forEach(n=>{ if(exNames.indexOf(n)<0) exNames.push(n) })); exNames = exOrder(exNames);
   const sum = f => ok.reduce((a,r)=>a+(f(r)||0),0);
   const kw = v => (v<0?'−':'')+'₩ '+chun(Math.abs(v));                                              // 천원 단위 — 예: ₩ 2,346
   const pct = (v, base) => `<span class="pc">${base ? '('+Math.round(v/base*100)+'%)' : ''}</span>`;   // 그 달(누계는 그 해) 매출 대비 — 반올림한 정수
-  const cell = (r,f,cls) => r.err ? '<td class="n">-</td>' : `<td class="n ${cls||''}">${kw(f(r)||0)}${pct(f(r)||0, r.sales)}</td>`;
-  const line = (label, f, o) => { o = o||{}; return `<tr class="${o.tr||''}"><td class="nw tk" style="${o.ind?'padding-left:12px':''}">${label}</td>${rows.map(r=>cell(r,f,o.cls)).join('')}<td class="n"><b>${kw(sum(f))}</b>${pct(sum(f), sum(r=>r.sales))}</td></tr>` };
+  const cell = (r,f,cls,pk) => r.err ? '<td class="n">-</td>' : `<td class="n ${cls||''}${pk && (r.pv||{})[pk] ? ' pvt" title="지난달 값 (임시)' : ''}">${kw(f(r)||0)}${pct(f(r)||0, r.sales)}</td>`;
+  const line = (label, f, o) => { o = o||{}; return `<tr class="${o.tr||''}"><td class="nw tk" style="${o.ind?'padding-left:12px':''}">${label}</td>${rows.map(r=>cell(r,f,o.cls,o.pk)).join('')}<td class="n"><b>${kw(sum(f))}</b>${pct(sum(f), sum(r=>r.sales))}</td></tr>` };
   /* 매출 표 — 매출분석 '분석 · 월별' 항목을 줄로 (영업일·합계·하루 평균·전월 대비·최고·최저) */
   const allM = sMonths();
   const ms = rows.map(r=>{ const ds = sDays().filter(d=>d.slice(0,7)===r.m); if(!ds.length) return null;
@@ -1861,9 +1871,9 @@ function vTotal(){
     sLine('<b>매출 계</b>', x=>'<b>₩ '+chun(x.tot)+'</b>', `<b>₩ ${chun(ytot)}</b>`, {tr:'sub sumr'})
   ].join('');
   const body = [
-    line('본사 주문', r=>r.hq, {ind:1}), line('급여', r=>r.pay, {ind:1}), line('보험료', r=>r.ins, {ind:1}), line('월세', r=>r.rent, {ind:1}),
-    line('전기세', r=>r.elec, {ind:1}), line('수도세', r=>r.water, {ind:1}), line('부가가치세', r=>r.vat, {ind:1}),
-    exNames.map(n=>line(esc(n), r=>r.extra[n]||0, {ind:1})).join(''),
+    line('본사 주문', r=>r.hq, {ind:1, pk:'hq'}), line('급여', r=>r.pay, {ind:1}), line('보험료', r=>r.ins, {ind:1}), line('월세', r=>r.rent, {ind:1}),
+    line('전기세', r=>r.elec, {ind:1, pk:'elec'}), line('수도세', r=>r.water, {ind:1, pk:'water'}), line('부가가치세', r=>r.vat, {ind:1}),
+    exNames.map(n=>line(esc(n), r=>r.extra[n]||0, {ind:1, pk:'ex:'+n})).join(''),
     line('<b>지출 계</b>', r=>r.cost, {tr:'sub sumr'}),
     `<tr class="sumgap"><td colspan="${rows.length+2}"></td></tr>`,
     line('<b>남은 금액</b>', r=>r.left, {tr:'tyel'})
@@ -1874,6 +1884,7 @@ function vTotal(){
   return head + `<div class="card"><h2>${totYear}년 매출 · 지출 <span class="hint" style="display:inline">금액 천원 · ( ) 매출 대비</span></h2>
     <div class="scroll" style="max-height:none"><table class="ws" style="min-width:${70+rows.length*100+100}px">${thead}<tbody>${dLine}${sec('매출')}${sBody}${sec('지출')}${body}</tbody></table></div>
     <p class="swipe">← 표를 옆으로 밀어 보세요 →</p>
+    ${anyPv?'<p class="hint" style="margin:8px 0 0"><span class="pvt">보라색</span> 금액은 지출분석에서 비어 있는 칸이라 지난달 값으로 임시 계산한 것입니다. 지출분석에 금액(0원 포함)을 넣으면 바뀝니다.</p>':''}
     ${bad.length?`<p class="out" style="margin:8px 0 0">${bad.map(r=>+r.m.slice(5,7)+'월').join('·')} 지출을 불러오지 못했습니다 (${esc(bad[0].err)}). 누계에서는 빠져 있습니다. <button class="btn g sm" id="tRetry">다시 불러오기</button></p>`:''}
     <p class="hint" style="margin:8px 0 0">금액은 천 원 단위(천 원 아래 버림)이고, ( ) 안은 그 달 매출(누계 칸은 그 해 매출)에 대한 비율을 반올림한 값입니다. 지출은 지출분석에 저장한 금액이고, 남은 금액은 매출 계에서 지출 계를 뺀 값(매출 − 지출)입니다. 지출분석에서 항목을 추가하면 이 표에도 같은 이름으로 나타납니다. 급여(실지급액)와 보험료(공단 납부 총액 어림값 = 근로자 몫 + 사업주 몫)는 근무관리의 계산값이라 급여 확정 전에는 바뀔 수 있습니다. 월세·부가가치세는 지출분석에 저장하지 않은 달에도 기본값(110만 원, 매출의 10%)으로, 전기세·수도세는 전기요금·수도요금 탭의 기록(사용월 기준)으로 계산됩니다.</p></div>
   <div class="card"><h2>${totYear}년 월별 지출 <span class="hint" style="display:inline">금액 천원 · 항목별로 쌓은 영역</span></h2>
