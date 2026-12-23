@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.8">
+<meta name="app-version" content="2026-12-23.9">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -426,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.8';
+const APP_VERSION = '2026-12-23.9';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1585,7 +1585,7 @@ const cardRow = (x, stot) => { const au = !x.set;
     <td><input type="text" class="n" inputmode="numeric" data-exa id="cCard" value="${au?fmtIn(Math.round(stot*CARD_RATE)):fmtZ(x.amt)}" placeholder="0" data-auto="${au?1:''}"></td>
     <td class="dlt"><span data-dex></span><button class="btn g sm" id="cCardAuto" title="매출의 1%로 되돌리기" style="${au?'display:none':''}">1%</button></td></tr>` };
 const EX_DEF = ['카드수수료','인터넷','세콤','로얄티','세무비','음악사용료','앱 이용료','기타재료'];
-const EX_AMT = { '로얄티': 150000, '앱 이용료': 10000 };                          // 기본 금액이 있는 항목 — 안 적은 달은 이 금액 (월세처럼, 고쳐 쓸 수 있음)
+const EX_AMT = { '로얄티': 150000, '음악사용료': 11700, '앱 이용료': 10000 };   // 음악사용료 = 브랜드라디오 7,700(VAT 포함) + 공연권료 4,000 (20평 · 1등급)                          // 기본 금액이 있는 항목 — 안 적은 달은 이 금액 (월세처럼, 고쳐 쓸 수 있음)
 const EX_LAST = '기타재료';                                   // 늘 맨 마지막 (따로 추가한 항목은 그 앞)
 const exOrder = names => names.filter(n=>n!==EX_LAST).concat(names.indexOf(EX_LAST)>=0 ? [EX_LAST] : []);
 const exKey = n => String(n||'').replace(/\s+/g,'');
