@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.16">
+<meta name="app-version" content="2026-12-23.17">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -390,6 +390,22 @@ ol.steps small{color:var(--mute);display:block}
 input.pv::placeholder{color:#2e7d32;opacity:1;font-weight:600;font-style:italic;text-decoration:underline}.pvt{color:#2e7d32!important;font-weight:600;font-style:italic;text-decoration:underline}tr.pvr td{color:#2e7d32;font-style:italic}tr.pvr td:nth-child(2){text-decoration:underline}tr.pvr td span{color:#2e7d32!important}   /* 지출분석 — 지난달 값으로 임시 계산한 칸 */
 .nowt{color:#e65100;font-size:.88em;font-weight:600}   /* (현재) — 이 달이 끝나기 전 바뀌는 값 */
 .card.estc{background:#f1f7ff;border-color:#cfe0f5}   /* 지출예상 카드 — 연한 바탕 */
+#printArea{display:none}
+@media print{
+  body.printing>*:not(#printArea){display:none!important}
+  body.printing #printArea{display:block!important}
+  #printArea .pr{font-size:10pt;color:#000}
+  #printArea h1{font-size:14pt;margin:0 0 1mm} #printArea .sub{font-size:8.5pt;color:#555;margin:0 0 4mm}
+  #printArea h2{font-size:11pt;margin:5mm 0 2mm;border-bottom:.6pt solid #333;padding-bottom:1mm}
+  #printArea table{width:100%;border-collapse:collapse;font-size:9pt}
+  #printArea th,#printArea td{border-bottom:.4pt solid #bbb;padding:.9mm 2mm;text-align:left}
+  #printArea th{background:#eee!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printArea td.n,#printArea th.n{text-align:right;white-space:nowrap}
+  #printArea tr.tot td{font-weight:700;border-top:.8pt solid #333}
+  #printArea tr.left td{font-weight:700;background:#fff4c9!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printArea .pc{display:inline!important;color:#666;font-weight:400;font-size:8pt}#printArea .pd{display:inline!important} #printArea .pd{font-size:8pt;font-weight:600;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printArea .tmp{color:#2e7d32} #printArea .note{font-size:8pt;color:#444;margin-top:4mm}
+}
 .tsec td{background:#eef1f6;font-weight:700;font-size:12.5px;color:var(--ink2);padding:6px 8px}   /* 누계 표 — 매출/지출 구분 줄 */
 .sumh th{background:#f5f6f9;font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}.sumh th.n{text-align:right}   /* 요약 표 — 매출 계 아래 머리줄 */
 .sumr td,.sumr td b{color:#c62828}
@@ -428,7 +444,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.16';
+const APP_VERSION = '2026-12-23.17';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1654,7 +1670,7 @@ function vCost(){
     <b>기간</b>
     <select id="cMon" style="width:auto;min-width:140px;font-size:15px">${ms.map(m=>`<option value="${m}" ${m===mon?'selected':''}>${m.slice(0,4)}년 ${(+m.slice(5,7))}월</option>`).join('')}</select>
     <span class="hint" style="margin:0" id="cStat"></span>
-    ${COST && COST.month===mon && !COST.err ? `<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="hint" style="margin:0" id="cMsg">${(COST.data||{}).at?'마지막 저장 '+new Date(COST.data.at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span>${mon>=todayK().slice(0,7) ? `<button class="btn${costEst?'':' g'}" id="cEst">${costEst?'예상 끄기':'지출예상'}</button>` : ''}${costEst?'':'<button class="btn" id="cSave">저장</button>'}</span>` : ''}</div>`;
+    ${COST && COST.month===mon && !COST.err ? `<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="hint" style="margin:0" id="cMsg">${(COST.data||{}).at?'마지막 저장 '+new Date(COST.data.at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''}</span><button class="btn g" id="cPrint">🖨 출력</button>${mon>=todayK().slice(0,7) ? `<button class="btn${costEst?'':' g'}" id="cEst">${costEst?'예상 끄기':'지출예상'}</button>` : ''}${costEst?'':'<button class="btn" id="cSave">저장</button>'}</span>` : ''}</div>`;
   if(!COST || COST.month!==mon || (!UTIL && !COST.err)) return head+`<div class="card"><p class="hint" style="margin:0">불러오는 중...</p></div>`;
   if(COST.err) return head+`<div class="card"><p class="out" style="margin:0 0 10px">${esc(COST.err)}</p>
     ${/알 수 없는 요청/.test(COST.err)?'<p class="hint">지출분석 저장 기능이 아직 서버에 없습니다. Cloudflare의 oozy-work에 새 worker.js를 배포해 주세요.</p>':''}
@@ -1723,11 +1739,11 @@ function costCollect(){
   return { hq, elec:au('cElec'), water:au('cWater'), ins:au('cIns'), rent: rr==='' ? null : +rr,
     vat: au('cVat'), extra };
 }
-function costCalc(){
-  if(!document.getElementById('cCost')) return;
+function costCalc(estOv){                                            // estOv: 출력할 때 현재(false)·예상(true)을 따로 계산
+  if(!document.getElementById('cCost')) return null;
   const sEl = document.getElementById('cSales'), d = costCollect(), salesA = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
   /* 지출예상: 매출 = 지금까지 실제 매출 + 남은 날(마지막 매출 기록 다음 날 ~ 말일) × 이 달 하루 평균 (기록이 없으면 전달 하루 평균) */
-  const EST = costEst && costMon >= todayK().slice(0,7);
+  const EST = (estOv!=null ? estOv : costEst) && costMon >= todayK().slice(0,7);
   const ES = (()=>{ if(!EST) return null;
     const [y,m] = costMon.split('-').map(Number), last = new Date(y,m,0).getDate(), ds = sDays().filter(x=>x.slice(0,7)===costMon);
     const lastD = ds.length ? +ds[ds.length-1].slice(8,10) : 0, rem = last - lastD;
@@ -1760,7 +1776,7 @@ function costCalc(){
   let payE = pay, hqE = hqT, insE = d.ins;
   if(EST && pvOk){ payE = Math.max(pay, PV.pay||0); hqE = Math.max(hqT, PV.hq||0); if(document.getElementById('cIns').dataset.auto) insE = Math.max(d.ins, PV.ins||0) }
   d.ins = insE;
-  if(EST){ document.getElementById('cPay').textContent = won(payE)+'원'; document.getElementById('cIns').value = fmtIn(insE) }
+  document.getElementById('cPay').textContent = won(payE)+'원'; if(EST) document.getElementById('cIns').value = fmtIn(insE);
   const cost = hqE + payE + d.ins + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
   document.getElementById('cHqT').innerHTML = PVK.hq ? `<span class="pvt" title="지난달 총액 (임시)">${won(hqE)}원</span>` : won(hqE)+'원';
   document.getElementById('cCost').innerHTML = won(cost)+'원'+(Object.keys(PVK).length ? '<br><span class="pvt" style="font-size:11px;font-weight:400">초록 밑줄 = 지난달 값 포함</span>' : '');
@@ -1792,6 +1808,44 @@ function costCalc(){
     <tr class="sumy"><td style="white-space:nowrap">남은 금액</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}${gk(left, pvOk?PV.left:0, true)}</td><td class="n">${pr(left)}</td></tr>
   </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${EST?`<p class="hint" style="margin:8px 0 0"><b>예상</b> 매출 = 지금까지 매출 ₩ ${won(salesA)} (${sdays}일) + 남은 ${ES.rem}일 × 하루 평균 ₩ ${won(ES.avg)}. 매출에 따라 바뀌는 항목(부가세·카드·우지오더 수수료)은 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로, 비어 있는 칸은 지난달 금액으로 계산했습니다. 기본값은 그대로입니다.</p>`:''}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
   const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
+  const items = [['본사 주문',hqE,PVK.hq],['급여',payE],['보험료',d.ins],['월세',d.rent,PVK.rent],['부가가치세',vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
+    .concat(d.extra.map((x,k)=>[x.name||'(이름 없음)',x.amt,PVK['ex:'+k],x]).filter(r=>r[3]?(r[3].name||r[3].amt):1).map(r=>[r[0],r[1],r[2]]));
+  return { EST, sales, salesA, sdays, ES, items, cost, left, prev: pvOk ? { sales:PV.sales, cost:PV.cost, left:PV.left } : null };
+}
+/* 출력 — 현재까지 지출과 예상을 A4 한 장에 */
+function costPrint(){
+  const cur = costCalc(false), canE = costMon >= todayK().slice(0,7), est = canE ? costCalc(true) : null; costCalc();
+  if(!cur) return;
+  const mon = costMon, mlab = (+mon.slice(5,7))+'월', t = new Date(), tl = `${t.getMonth()+1}. ${t.getDate()}.`;
+  const k = n => (n<0?'−':'')+chun(Math.abs(n));
+  const pct = (v, sv) => sv ? (v/sv*100).toFixed(1)+'%' : '-';
+  const vs = (v, p) => { if(p==null) return ''; const g = Math.floor(v/1000) - Math.floor(p/1000); return ` <span class="pd" style="color:${g>0?'#c62828':g<0?'#2e7d32':'#888'}">(${g>0?'+':g<0?'−':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
+  const wk = monWeeks(mon).map((w,i)=>({ i, w, s:weekSales(mon,w) })).filter(x=>x.s.n);
+  const pe = cur.prev, ev = est || cur;
+  const colH = est ? `<th class="n">현재 (${tl})</th><th class="n">예상 (말일까지)</th>` : `<th class="n">${mlab}</th>`;
+  const two = (a, b) => est ? `<td class="n">${a}</td><td class="n">${b}</td>` : `<td class="n">${a}</td>`;
+  const itemRows = cur.items.map((r,j)=>{ const e = ev.items[j] || r;
+    return `<tr><td>${esc(r[0])}${r[2]?' <span class="tmp">*</span>':''}</td>${two(`₩ ${k(r[1])} <span class="pc">(${pct(r[1],cur.sales)})</span>`, `₩ ${k(e[1])} <span class="pc">(${pct(e[1],ev.sales)})</span>`)}</tr>` }).join('');
+  let box = document.getElementById('printArea'); if(!box){ box = document.createElement('div'); box.id = 'printArea'; document.body.appendChild(box) }
+  box.innerHTML = `<div class="pr">
+    <h1>우지커피 광양용강점 · ${mon.slice(0,4)}년 ${mlab} 지출분석</h1><p class="sub">${t.getFullYear()}. ${tl} 출력 · 금액 천원 · ( ) 안 %는 매출 대비, 색 숫자는 지난달 대비</p>
+    <h2>매출</h2>
+    <table><thead><tr><th>주</th><th>기간</th><th class="n">일수</th><th class="n">매출</th></tr></thead><tbody>
+      ${wk.map(x=>`<tr><td>${x.i+1}주</td><td>${wkRange(mon,x.w)}</td><td class="n">${x.s.n}일</td><td class="n">₩ ${k(x.s.tot)}${x.s.part?' *':''}</td></tr>`).join('') || '<tr><td colspan="4">매출 자료 없음</td></tr>'}
+    </tbody></table>
+    <table style="margin-top:3mm"><thead><tr><th></th>${colH}</tr></thead><tbody>
+      <tr class="tot"><td>매출 계</td>${two(`₩ ${k(cur.sales)} <span class="pc">(${cur.sdays}일)</span>${vs(cur.sales, pe&&pe.sales)}`, est ? `₩ ${k(est.sales)} <span class="pc">(${est.sdays}+${est.ES?est.ES.rem:0}일)</span>${vs(est.sales, pe&&pe.sales)}` : '')}</tr>
+    </tbody></table>
+    <h2>지출</h2>
+    <table><thead><tr><th>항목</th>${colH}</tr></thead><tbody>${itemRows}
+      <tr class="tot"><td>지출 계</td>${two(`₩ ${k(cur.cost)} <span class="pc">(${pct(cur.cost,cur.sales)})</span>${vs(cur.cost, pe&&pe.cost)}`, `₩ ${k(ev.cost)} <span class="pc">(${pct(ev.cost,ev.sales)})</span>${vs(ev.cost, pe&&pe.cost)}`)}</tr>
+      <tr class="left"><td>남은 금액</td>${two(`₩ ${k(cur.left)} <span class="pc">(${pct(cur.left,cur.sales)})</span>${vs(cur.left, pe&&pe.left)}`, `₩ ${k(ev.left)} <span class="pc">(${pct(ev.left,ev.sales)})</span>${vs(ev.left, pe&&pe.left)}`)}</tr>
+    </tbody></table>
+    <p class="note">${est ? `예상: 매출은 남은 ${est.ES.rem}일을 하루 평균 ₩ ${won(est.ES.avg)}으로 더했습니다. 부가세·카드·우지오더 수수료는 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로 계산했습니다. ` : ''}<span class="tmp">*</span> 표시는 비어 있어 지난달 금액으로 임시 계산한 항목입니다.${wk.some(x=>x.s.part)?' 매출 * 는 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있는 주입니다.':''}</p></div>`;
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done) };
+  window.addEventListener('afterprint', done);
+  setTimeout(()=>window.print(), 50);
 }
 async function costLoad(){
   costBusy = true;
@@ -1825,6 +1879,7 @@ function bindCost(){
     ex.splice(at, 0, {name:'',amt:0}); COST.data.extra = ex; costDirty = true; render();   // 새 항목은 기타재료 바로 위
     const ns = document.querySelectorAll('[data-exn]'); if(ns[at]) ns[at].focus(); };
   document.querySelectorAll('[data-exdel]').forEach(b=>b.onclick=()=>{ COST.data = Object.assign({}, COST.data, costCollect()); COST.data.extra.splice(+b.dataset.exdel,1); costDirty = true; render(); });
+  const pb = document.getElementById('cPrint'); if(pb) pb.onclick = costPrint;
   const eb = document.getElementById('cEst'); if(eb) eb.onclick = () => { if(!costEst && costDirty && !confirm('저장하지 않은 내용이 있습니다. 저장하지 않고 예상을 볼까요? (적은 내용은 화면에 남아 있습니다)')) return;
     COST.data = Object.assign({}, COST.data, costCollect()); costEst = !costEst; render() };
   if(costEst){ document.querySelectorAll('#view .card input').forEach(i=>{ if(i.id!=='cMon') i.readOnly = true });
