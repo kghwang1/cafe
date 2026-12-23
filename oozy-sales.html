@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.10">
+<meta name="app-version" content="2026-12-23.11">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -426,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.10';
+const APP_VERSION = '2026-12-23.11';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1738,16 +1738,16 @@ function costCalc(){
   const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
   /* 지난달 대비 (천원) — good: 늘면 좋은 값(매출·남은 금액)은 초록, 지출은 늘면 빨강 */
   const gk = (cur, prev, good) => { if(!pvOk) return ''; const g = Math.floor(cur/1000) - Math.floor(prev/1000);
-    return `<span style="display:block;font-size:11.5px;font-weight:600;line-height:1.2;color:${!g?'#9aa0a8':(g>0)===good?'var(--in)':'var(--out)'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
+    return ` <span style="font-size:11px;font-weight:600;white-space:nowrap;color:${!g?'#9aa0a8':(g>0)===good?'var(--in)':'var(--out)'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
   document.getElementById('cSum').innerHTML = `<table><tbody>
     <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
-    <tr class="sumh"><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율(매출대비)</th></tr>
-    ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:18px;white-space:nowrap">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
+    <tr class="sumh"><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율</th></tr>
+    ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:12px;word-break:keep-all">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
     <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><span style="float:left">₩</span><b>${chun(cost)}</b>${gk(cost, pvOk?PV.cost:0, false)}</td><td class="n">${pr(cost)}</td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumy"><td style="white-space:nowrap">남은 금액</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}${gk(left, pvOk?PV.left:0, true)}</td><td class="n">${pr(left)}</td></tr>
-  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 아래 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
+  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
   const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
 }
 async function costLoad(){
