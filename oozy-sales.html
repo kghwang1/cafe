@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.7">
+<meta name="app-version" content="2026-12-23.8">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -426,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.7';
+const APP_VERSION = '2026-12-23.8';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1576,7 +1576,7 @@ function normCost(dd){                                          // 불러온 지
   dd = Object.assign({}, dd||{}); const ok = zOk(dd);
   ['elec','water'].forEach(k=>{ if(!ok && dd[k]===0) dd[k] = null });
   const ex = (dd.extra||[]).filter(x=> ok || x.amt || !EX_DEF.some(n=>exKey(n)===exKey(x.name))).map(x=>Object.assign({}, x, { set:true }));
-  dd.extra = exWithDef(ex).map(x=> x.set ? x : Object.assign({}, x, { set:false, amt:0 }));
+  dd.extra = exWithDef(ex).map(x=> x.set ? x : EX_AMT[x.name]!=null ? Object.assign({}, x, { set:true, amt:EX_AMT[x.name] }) : Object.assign({}, x, { set:false, amt:0 }));
   return dd;
 }
 const CARD_RATE = 0.01, CARD_NAME = '카드수수료';                 // 카드수수료 자동 = 매출의 1% (금액이 0·비어 있으면 자동, 직접 적으면 그 금액)
@@ -1584,7 +1584,8 @@ const cardRow = (x, stot) => { const au = !x.set;
   return `<tr data-exr><td>${esc(CARD_NAME)}<input type="hidden" data-exn value="${esc(CARD_NAME)}"><br><span class="hint" style="margin:0" id="cCardH" data-ah="매출 1% 자동">${au?'매출 1% 자동':'직접 입력'}</span></td>
     <td><input type="text" class="n" inputmode="numeric" data-exa id="cCard" value="${au?fmtIn(Math.round(stot*CARD_RATE)):fmtZ(x.amt)}" placeholder="0" data-auto="${au?1:''}"></td>
     <td class="dlt"><span data-dex></span><button class="btn g sm" id="cCardAuto" title="매출의 1%로 되돌리기" style="${au?'display:none':''}">1%</button></td></tr>` };
-const EX_DEF = ['카드수수료','인터넷','세콤','로얄티','세무비','음악사용료','기타재료'];
+const EX_DEF = ['카드수수료','인터넷','세콤','로얄티','세무비','음악사용료','앱 이용료','기타재료'];
+const EX_AMT = { '로얄티': 150000, '앱 이용료': 10000 };                          // 기본 금액이 있는 항목 — 안 적은 달은 이 금액 (월세처럼, 고쳐 쓸 수 있음)
 const EX_LAST = '기타재료';                                   // 늘 맨 마지막 (따로 추가한 항목은 그 앞)
 const exOrder = names => names.filter(n=>n!==EX_LAST).concat(names.indexOf(EX_LAST)>=0 ? [EX_LAST] : []);
 const exKey = n => String(n||'').replace(/\s+/g,'');
@@ -1664,7 +1665,8 @@ function vCost(){
       ${uRow('cWater','수도세', d.water, ua.water, ua.wok ? (ua.wn ? `수도요금 탭 ${W_B} 몫 자동` : '수도요금 탭에 이 달 고지서 없음') : '수도요금 자료를 못 불러옴')}
       ${ex.map((x,i)=>{ const def = EX_DEF.some(n=>exKey(n)===exKey(x.name));   // 기본 항목 — 이름은 글자로, 지우기 없음
         if(exKey(x.name)===exKey(CARD_NAME)) return cardRow(x, stot);    // 카드수수료 — 매출의 1% 자동
-        return `<tr data-exr><td>${def ? `${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}<input type="hidden" data-exn value="${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}">` : `<input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)">`}</td>
+        const dn = def ? EX_DEF.find(n=>exKey(n)===exKey(x.name)) : '';
+        return `<tr data-exr><td>${def ? `${esc(dn)}${EX_AMT[dn]!=null?`<br><span class="hint" style="margin:0">기본 ${won(EX_AMT[dn])}원</span>`:''}<input type="hidden" data-exn value="${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}">` : `<input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)">`}</td>
         <td><input type="text" class="n" inputmode="numeric" data-exa value="${x.set?fmtZ(x.amt):''}" placeholder="0"></td><td class="dlt"><span data-dex></span>${def ? '' : `<button class="btn dg sm" data-exdel="${i}" title="이 항목 지우기">✕</button>`}</td></tr>` }).join('')}
     </tbody></table>
     <button class="btn g sm" id="cAdd" style="margin-top:8px">+ 항목 추가</button>
@@ -1797,6 +1799,7 @@ function totCalc(r, P){
   const rent = d.rent==null ? RENT_DEF : d.rent, vat = d.vat==null ? Math.round(sales*VAT_RATE) : d.vat;
   const extra = {}; (d.extra||[]).forEach(x=>{ const t = (x.name||'').trim(), dn = EX_DEF.find(k=>exKey(k)===exKey(t)), n = dn || t || '(이름 없음)'; extra[n] = (extra[n]||0) + (x.amt||0) });
   const cardSet = zOk(d) && (d.extra||[]).some(x=>exKey(x.name)===exKey(CARD_NAME));
+  Object.keys(EX_AMT).forEach(n=>{ if(!(d.extra||[]).some(x=>exKey(x.name)===exKey(n) && (x.amt || zOk(d)))) extra[n] = EX_AMT[n] });   // 로얄티 — 안 적은 달은 기본 금액
   if(!extra[CARD_NAME] && !cardSet) extra[CARD_NAME] = Math.round(sales*CARD_RATE);   // 카드수수료 — 안 적었으면 매출의 1% (0원을 적은 달은 0)
   const ua = utilAuto(r.m), exT = Object.values(extra).reduce((a,b)=>a+b,0), elec = d.elec!=null && (d.elec || zOk(d)) ? d.elec : ua.elec, water = d.water!=null && (d.water || zOk(d)) ? d.water : ua.water;
   const ins = d.ins==null ? insAuto(r.pay) : d.ins;                     // 보험료 — 저장 안 했으면 공단 납부 총액 어림값 (근로자 몫 + 사업주 몫)
@@ -1805,7 +1808,7 @@ function totCalc(r, P){
   /* 누계 — 비어 있는 칸은 지난달 값으로 임시 계산 (지출분석과 같은 규칙, P = 지난달 저장값 계산) */
   if(P && !P.err){
     const set = n => (d.extra||[]).some(x=>exKey(x.name)===exKey(n) && (x.amt || zOk(d)));
-    EX_DEF.filter(n=>n!==CARD_NAME).forEach(n=>{ if(!set(n) && P.extra[n]){ o.extra[n] = P.extra[n]; o.pv['ex:'+n] = 1 } });
+    EX_DEF.filter(n=>n!==CARD_NAME && EX_AMT[n]==null).forEach(n=>{ if(!set(n) && P.extra[n]){ o.extra[n] = P.extra[n]; o.pv['ex:'+n] = 1 } });
     [['elec',d.elec],['water',d.water]].forEach(([k,v])=>{ if((v==null || (!zOk(d) && v===0)) && !o[k] && P[k]){ o[k] = P[k]; o.pv[k] = 1 } });
     if(!hq && P.hq){ o.hq = P.hq; o.pv.hq = 1 }
     o.cost = o.hq + pay + ins + rent + o.elec + o.water + vat + Object.values(o.extra).reduce((a,b)=>a+b,0); o.left = sales - o.cost;
