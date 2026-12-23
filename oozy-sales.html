@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-22.1">
+<meta name="app-version" content="2026-12-23.1">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -387,6 +387,7 @@ ol.steps small{color:var(--mute);display:block}
 .dlt button{display:block;margin:4px 0 0 auto}
 .dlt{width:1%;font-size:11.5px;white-space:nowrap;text-align:right;padding-left:2px!important;padding-right:2px!important;font-variant-numeric:tabular-nums}   /* 지출분석 — 전달 대비 증감 */
 .cmin input.n{min-width:90px}.cmin td .hint{font-size:11.5px}
+input.pv::placeholder{color:#7e57c2;opacity:1;font-weight:600}.pvt{color:#7e57c2;font-weight:600}tr.pvr td{color:#7e57c2}tr.pvr td span{color:#7e57c2!important}   /* 지출분석 — 지난달 값으로 임시 계산한 칸 */
 .tsec td{background:#eef1f6;font-weight:700;font-size:12.5px;color:var(--ink2);padding:6px 8px}   /* 누계 표 — 매출/지출 구분 줄 */
 .sumh th{background:#f5f6f9;font-size:12px;color:var(--mute);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}.sumh th.n{text-align:right}   /* 요약 표 — 매출 계 아래 머리줄 */
 .sumr td,.sumr td b{color:#c62828}
@@ -425,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-22.1';
+const APP_VERSION = '2026-12-23.1';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1681,7 +1682,15 @@ function costCalc(){
   const sEl = document.getElementById('cSales'), d = costCollect(), sales = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
   const ci = document.getElementById('cCard'), cardV = Math.round(sales*CARD_RATE);   // 카드수수료 자동 = 매출의 0.4%
   if(ci && ci.dataset.auto){ if(document.activeElement!==ci) ci.value = fmtIn(cardV); d.extra.forEach(x=>{ if(exKey(x.name)===exKey(CARD_NAME)) x.amt = cardV }) }
-  const hqT = hqLast(d.hq), exT = d.extra.reduce((a,x)=>a+x.amt,0);   // 본사 주문 = 마지막으로 적은 주의 누계금액
+  /* 비어 있는 칸 = 지난달 값으로 임시 계산 (보라색 글자). 직접 넣으면 그 값으로 바뀜. 저장해도 빈 칸은 비어 있는 채로 남음 */
+  const PV = COST && COST.prev ? totCalc(COST.prev) : null, pvOk = PV && !PV.err;
+  const pvSet = (i, v) => { if(!i) return; i.classList.toggle('pv', !!v); i.placeholder = v ? won(v) : '0'; i.title = v ? '지난달 값 (임시) — 금액을 넣으면 바뀜' : '' };
+  const PVK = {};                                                     // 임시 값을 쓴 항목 (요약 표 보라색)
+  document.querySelectorAll('[data-exr]').forEach((r,k)=>{ const a = r.querySelector('[data-exa]'), x = d.extra[k]; if(!x || a.id==='cCard') return;
+    const t = x.name, n = EX_DEF.find(q=>exKey(q)===exKey(t)) || t, pv = pvOk && n && !x.amt ? (PV.extra[n]||0) : 0;
+    pvSet(a, pv); if(pv){ x.amt = pv; PVK['ex:'+k] = 1 } });
+  const hqT0 = hqLast(d.hq), hqT = hqT0 || (pvOk ? PV.hq||0 : 0); if(!hqT0 && hqT) PVK.hq = 1;   // 본사 주문을 한 주도 안 적었으면 지난달 총액
+  const exT = d.extra.reduce((a,x)=>a+x.amt,0);
   let prevHq = 0;                                                     // 증액 = 그 주 누계금액 − 앞에서 마지막으로 적은 누계금액
   document.querySelectorAll('[data-hqinc]').forEach(td=>{ const a = numIn((document.querySelector(`[data-hq="${td.dataset.hqinc}"]`)||{}).value);
     if(!a){ td.textContent = ''; return }
@@ -1690,22 +1699,25 @@ function costCalc(){
   if(vi.dataset.auto && document.activeElement!==vi) vi.value = fmtIn(vat);
   const uv = id => { const i = document.getElementById(id); return i.dataset.auto ? +i.dataset.av||0 : numIn(i.value) };
   d.elec = uv('cElec'); d.water = uv('cWater'); d.ins = uv('cIns');
+  [['cElec','elec'],['cWater','water'],['cRent','rent']].forEach(([id,k])=>{ const i = document.getElementById(id), pv = pvOk && !d[k] && !numIn(i.value) ? (PV[k]||0) : 0;   // 고지서가 아직 없거나 비운 칸
+    pvSet(i, pv); if(pv){ d[k] = pv; PVK[k] = 1 } });
   const cost = hqT + pay + d.ins + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
-  document.getElementById('cHqT').textContent = won(hqT)+'원';
-  document.getElementById('cCost').textContent = won(cost)+'원';
-  const PV = COST && COST.prev ? totCalc(COST.prev) : null;            // 전달 (누계 탭과 같은 계산)
+  document.getElementById('cHqT').innerHTML = PVK.hq ? `<span class="pvt" title="지난달 총액 (임시)">${won(hqT)}원</span>` : won(hqT)+'원';
+  document.getElementById('cCost').innerHTML = won(cost)+'원'+(Object.keys(PVK).length ? '<br><span class="pvt" style="font-size:11px;font-weight:400">보라색 = 지난달 값 포함</span>' : '');
   const cur = { hq:hqT, pay, ins:d.ins, rent:d.rent, vat, elec:d.elec, water:d.water, cost };
   document.querySelectorAll('[data-dk]').forEach(td=>{ const k = td.dataset.dk; td.innerHTML = PV && !PV.err ? dltTxt(cur[k], PV[k]) : '' });
   document.querySelectorAll('[data-exr]').forEach(r=>{ const td = r.querySelector('[data-dex]'); if(!td) return;
     const t = r.querySelector('[data-exn]').value.trim(), n = EX_DEF.find(k=>exKey(k)===exKey(t)) || t;
-    td.innerHTML = PV && !PV.err && n ? dltTxt(numIn(r.querySelector('[data-exa]').value), PV.extra[n]||0) : '' });
-  const rows = [['본사 주문',hqT],['급여',pay],['보험료',d.ins],['월세',d.rent],['부가가치세',vat],['전기세',d.elec],['수도세',d.water]].concat(d.extra.filter(x=>x.name||x.amt).map(x=>[x.name||'(이름 없음)',x.amt]));
+    const a = r.querySelector('[data-exa]'), v = a.classList.contains('pv') ? (PV.extra[n]||0) : numIn(a.value);
+    td.innerHTML = PV && !PV.err && n ? dltTxt(v, PV.extra[n]||0) : '' });
+  const rows = [['본사 주문',hqT,PVK.hq],['급여',pay],['보험료',d.ins],['월세',d.rent,PVK.rent],['부가가치세',vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
+    .concat(d.extra.map((x,k)=>[x.name||'(이름 없음)',x.amt,PVK['ex:'+k],x]).filter(r=>r[3].name||r[3].amt));
   const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
   document.getElementById('cSum').innerHTML = `<table><tbody>
     <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}</td><td></td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumh"><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율(매출대비)</th></tr>
-    ${rows.map(r=>`<tr><td style="padding-left:18px">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
+    ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:18px">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
     <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><span style="float:left">₩</span><b>${chun(cost)}</b></td><td class="n">${pr(cost)}</td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumy"><td>남은 금액 (매출 − 지출)</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}</td><td class="n">${pr(left)}</td></tr>
