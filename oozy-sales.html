@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.11">
+<meta name="app-version" content="2026-12-23.12">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -426,7 +426,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.11';
+const APP_VERSION = '2026-12-23.12';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1683,9 +1683,9 @@ function vCost(){
   <div class="card"><h2>${mlab} 요약</h2><div id="cSum"></div></div>`;
 }
 const prevMon = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') };
-/* 전달 대비 증감 — '(+ 12,000)' 지출이 늘면 빨강, 줄면 초록 */
+/* 전달 대비 증감 — '(+ 12,000)' 늘면(+) 파랑, 줄면(−) 빨강 */
 const dltTxt = (cur, prev) => { if(prev==null) return ''; const g = Math.round(cur - prev);
-  return `<span class="${g>0?'out':g<0?'in':''}" style="${g?'':'color:#9aa0a8'}">(${g>0?'+ ':g<0?'− ':''}${won(Math.abs(g))})</span>` };
+  return `<span style="color:${g>0?'#1565c0':g<0?'#c62828':'#9aa0a8'}">(${g>0?'+ ':g<0?'− ':''}${won(Math.abs(g))})</span>` };
 const prevMonK = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') };
 function costCollect(){
   const q = s => document.querySelector(s), hq = {};
@@ -1738,7 +1738,7 @@ function costCalc(){
   const pr = v => sales ? (v/sales*100).toFixed(1)+'%' : '-';           // 비율 — 매출 대비
   /* 지난달 대비 (천원) — good: 늘면 좋은 값(매출·남은 금액)은 초록, 지출은 늘면 빨강 */
   const gk = (cur, prev, good) => { if(!pvOk) return ''; const g = Math.floor(cur/1000) - Math.floor(prev/1000);
-    return ` <span style="font-size:11px;font-weight:600;white-space:nowrap;color:${!g?'#9aa0a8':(g>0)===good?'var(--in)':'var(--out)'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
+    return ` <span style="font-size:11px;font-weight:600;white-space:nowrap;color:${!g?'#9aa0a8':g>0?'#1565c0':'#c62828'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
   document.getElementById('cSum').innerHTML = `<table><tbody>
     <tr class="sumu sumr"><td><b>매출 계</b><span style="float:right">${sdays}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
