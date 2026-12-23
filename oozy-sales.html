@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-23.18">
+<meta name="app-version" content="2026-12-23.19">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -445,7 +445,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-23.18';
+const APP_VERSION = '2026-12-23.19';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1744,13 +1744,16 @@ function costCollect(){
 function costCalc(estOv){                                            // estOv: 출력할 때 현재(false)·예상(true)을 따로 계산
   if(!document.getElementById('cCost')) return null;
   const sEl = document.getElementById('cSales'), d = costCollect(), salesA = +sEl.dataset.v, sdays = +sEl.dataset.n, spart = !!sEl.dataset.part, pay = +document.getElementById('cPay').dataset.v;
-  /* 지출예상: 매출 = 지금까지 실제 매출 + 남은 날(마지막 매출 기록 다음 날 ~ 말일) × 이 달 하루 평균 (기록이 없으면 전달 하루 평균) */
+  /* 지출예상: 매출 = 지금까지 실제 매출 + 남은 날(마지막 매출 기록 다음 날 ~ 말일)마다 그 요일 평균
+     (이 달 그 요일 평균 → 없으면 전달 그 요일 평균 → 그것도 없으면 이 달 하루 평균) */
   const EST = (estOv!=null ? estOv : costEst) && costMon >= todayK().slice(0,7);
   const ES = (()=>{ if(!EST) return null;
     const [y,m] = costMon.split('-').map(Number), last = new Date(y,m,0).getDate(), ds = sDays().filter(x=>x.slice(0,7)===costMon);
     const lastD = ds.length ? +ds[ds.length-1].slice(8,10) : 0, rem = last - lastD;
     const pds = sDays().filter(x=>x.slice(0,7)===prevMon(costMon)), avg = sdays ? salesA/sdays : (pds.length ? pds.reduce((a,x)=>a+sTotal(x),0)/pds.length : 0);
-    return { rem, avg, add: Math.round(rem*avg) }; })();
+    const cw = sWdStat(ds), pw = sWdStat(pds), wdA = j => cw[j].avg!=null ? cw[j].avg : pw[j].avg!=null ? pw[j].avg : avg;
+    let add = 0; for(let dd = lastD+1; dd <= last; dd++){ const dt = costMon+'-'+String(dd).padStart(2,'0'); add += wdA(wdIdx(dt)) }
+    return { rem, avg: rem ? add/rem : avg, add: Math.round(add) }; })();
   const sales = EST ? salesA + ES.add : salesA;
   AUTO_EX.forEach(A=>{ const ci = document.getElementById(A.id), v = Math.round(sales*A.r);   // 매출 비율 자동 (카드수수료·우지오더 수수료)
     if(ci && ci.dataset.auto){ if(document.activeElement!==ci) ci.value = fmtIn(v); d.extra.forEach(x=>{ if(exKey(x.name)===exKey(A.n)) x.amt = v }) } });
@@ -1815,7 +1818,7 @@ function costCalc(estOv){                                            // estOv: �
     <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><span style="float:left">₩</span><b>${chun(cost)}</b>${gk(cost, pvOk?PV.cost:0, false)}</td><td class="n">${pr(cost)}</td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumy"><td style="white-space:nowrap">남은 금액</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}${gk(left, pvOk?PV.left:0, true)}</td><td class="n">${pr(left)}</td></tr>
-  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${EST?`<p class="hint" style="margin:8px 0 0"><b>예상</b> 매출 = 지금까지 매출 ₩ ${won(salesA)} (${sdays}일) + 남은 ${ES.rem}일 × 하루 평균 ₩ ${won(ES.avg)}. 매출에 따라 바뀌는 항목(부가세·카드·우지오더 수수료)은 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로, 비어 있는 칸은 지난달 금액으로 계산했습니다. 기본값은 그대로입니다.</p>`:''}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
+  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${EST?`<p class="hint" style="margin:8px 0 0"><b>예상</b> 매출 = 지금까지 매출 ₩ ${won(salesA)} (${sdays}일) + 남은 ${ES.rem}일을 날마다 이 달 그 요일 평균으로 더한 ₩ ${won(ES.add)} (하루 평균 ₩ ${won(ES.avg)}). 매출에 따라 바뀌는 항목(부가세·카드·우지오더 수수료)은 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로, 비어 있는 칸은 지난달 금액으로 계산했습니다. 기본값은 그대로입니다.</p>`:''}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
   const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
   const items = [['본사 주문',hqE,PVK.hq],['급여',payE],['보험료',d.ins],['월세',d.rent,PVK.rent],['부가가치세',vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
     .concat(d.extra.map((x,k)=>[x.name||'(이름 없음)',x.amt,PVK['ex:'+k],x]).filter(r=>r[3]?(r[3].name||r[3].amt):1).map(r=>[r[0],r[1],r[2]]));
@@ -1850,7 +1853,7 @@ function costPrint(){
       <tr class="tot"><td>지출 계</td>${two(`₩ ${k(cur.cost)} <span class="pc">(${pct(cur.cost,cur.sales)})</span>${vs(cur.cost, pe&&pe.cost)}`, `₩ ${k(ev.cost)} <span class="pc">(${pct(ev.cost,ev.sales)})</span>${vs(ev.cost, pe&&pe.cost)}`)}</tr>
       <tr class="left"><td>남은 금액</td>${two(`₩ ${k(cur.left)} <span class="pc">(${pct(cur.left,cur.sales)})</span>${vs(cur.left, pe&&pe.left)}`, `₩ ${k(ev.left)} <span class="pc">(${pct(ev.left,ev.sales)})</span>${vs(ev.left, pe&&pe.left)}`)}</tr>
     </tbody></table>
-    <p class="note">${est ? `예상: 매출은 남은 ${est.ES.rem}일을 하루 평균 ₩ ${won(est.ES.avg)}으로 더했습니다. 부가세·카드·우지오더 수수료는 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로 계산했습니다. ` : ''}<span class="tmp">*</span> 표시는 비어 있어 지난달 금액으로 임시 계산한 항목입니다.${wk.some(x=>x.s.part)?' 매출 * 는 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있는 주입니다.':''}</p></div>`;
+    <p class="note">${est ? `예상: 매출은 남은 ${est.ES.rem}일을 날마다 이 달 그 요일 평균으로 더했습니다 (₩ ${won(est.ES.add)}). 부가세·카드·우지오더 수수료는 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로 계산했습니다. ` : ''}<span class="tmp">*</span> 표시는 비어 있어 지난달 금액으로 임시 계산한 항목입니다.${wk.some(x=>x.s.part)?' 매출 * 는 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있는 주입니다.':''}</p></div>`;
   document.body.classList.add('printing');
   const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done) };
   window.addEventListener('afterprint', done);
