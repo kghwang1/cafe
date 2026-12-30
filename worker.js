@@ -9,6 +9,7 @@
 // 2026-11-06 : 재고 품목 정리 — 32oz 아이스컵, 아이스컵·컵홀더 크기별, 빨대 대/소, 유산지 (기존 매장은 한 번만 자동 반영)
 // 2026-11-07 : 유산지를 각대봉투 다음으로 이동
 // 2026-11-07 : 재고 품목 이동(/stock/item/move, to=끌어서 옮긴 자리)
+// 2026-12-31 : 장기요양보험을 공제·직원 보험 설정에서 따로 (ded.ltc, ins.ltc). 그 전에 저장한 공제는 건강보험에 장기요양 포함
 // 2026-12-30 : 직원별 4대보험 가입·금액(staff.ins) — 미가입 0원, 금액을 정하면 그 금액, 비우면 자동 계산 (급여 탭에서 그 달 공제를 저장하면 그 값이 먼저)
 // 2026-12-21 : 수도요금 달마다 납부 완료 표시(paid·paidAt) — 화면에서 잠금
 // 2026-12-21 : 수도요금 고지서 사진(/water/img, settings 'wimg:YYYY-MM') — 납부 완료한 달은 바꿀 수 없음
@@ -359,7 +360,7 @@ const KIND = (r, wt) => { if (r.ot) return 'ot'; const t = r.tag || ''; if (/(^|
   const c = (wt || []).find(x => new RegExp('(^|,)w:' + x.k + '(,|$)').test(t)); return c ? 'w:' + c.k : 'base'; };
 async function otWageOf(env) { const r = await env.DB.prepare("SELECT v FROM settings WHERE k='ot_wage'").first(); return r && +r.v ? +r.v : null; }
 // 직원별 4대보험 설정 (staff.ins JSON): { pension:{on,amt}, health:{on,amt}, employ:{on,amt}, accident:{on} } — on 0 = 미가입, amt = 직접 정한 근로자 몫(원), 없으면 자동 계산
-const INS_KEYS = ['pension', 'health', 'employ', 'accident'];
+const INS_KEYS = ['pension', 'health', 'ltc', 'employ', 'accident'];   // ltc = 장기요양보험 (건강보험에 딸림: 건강보험 미가입이면 장기요양도 0원)
 const insCfgOf = s => { let o = {}; try { o = s && s.ins ? JSON.parse(s.ins) || {} : {}; } catch (e) { }
   const out = {}; INS_KEYS.forEach(k => { const c = o[k] || {}; out[k] = { on: c.on === 0 || c.on === false ? 0 : 1, amt: k !== 'accident' && c.amt != null && c.amt !== '' && Number.isFinite(+c.amt) ? Math.max(0, Math.round(+c.amt)) : null }; }); return out; };
 const cleanIns = v => { if (!v || typeof v !== 'object') return null; const out = {};
@@ -379,14 +380,14 @@ async function computePay(env, month, onlyId) {
   const sched = (await env.DB.prepare('SELECT staff_id,start FROM schedule WHERE start>=? AND start<?' + one).bind(wFrom, wTo).all()).results;
   const lastWork = (await env.DB.prepare("SELECT staff_id, MAX(start) t FROM punch WHERE status='done'" + one + " GROUP BY staff_id").all()).results;
   const nowT = Date.now(), otW = await otWageOf(env), eduRaw = await rawSet(env, 'edu_wage'), evtRaw = await rawSet(env, 'evt_wage'), WT = await wtypesOf(env);
-  const DED_KEYS = ['pension', 'health', 'employ', 'accident'];                       // 공제 항목: 국민연금 · 건강보험(장기요양 포함) · 고용보험 · 산재보험
+  const DED_KEYS = ['pension', 'health', 'ltc', 'employ', 'accident'];                // 공제 항목: 국민연금 · 건강보험 · 장기요양보험 · 고용보험 · 산재보험 (2026-12-31 장기요양을 따로. 그 전에 저장한 값은 건강보험에 장기요양 포함, ltc 없음)
   const dedRows = (await env.DB.prepare('SELECT k, v FROM settings WHERE k LIKE ?').bind('ded:' + y + '-' + String(mo).padStart(2, '0') + ':%').all()).results;
   const dedOf = sid => { const r = dedRows.find(x => x.k === 'ded:' + y + '-' + String(mo).padStart(2, '0') + ':' + sid); if (!r) return null;   // 저장한 공제가 없으면 null (→ 자동 계산)
     let d = {}; try { d = JSON.parse(r.v) || {}; } catch (e) { }
-    const o = {}; DED_KEYS.forEach(k => { o[k] = d[k] != null && Number.isFinite(+d[k]) ? Math.max(0, Math.round(+d[k])) : null; }); return o; };
-  // 보험료 자동 계산 (2026년 근로자 부담 어림값, 월 지급액 기준) — 앱(oozy-work.html)의 INS_RATE·insAuto 와 같게. 건강보험 칸에 장기요양 합침, 산재는 근로자 부담 없음(0)
+    const o = {}; DED_KEYS.forEach(k => { if (k === 'ltc' && !('ltc' in d)) return; o[k] = d[k] != null && Number.isFinite(+d[k]) ? Math.max(0, Math.round(+d[k])) : null; }); return o; };   // 예전 값(ltc 없음)은 ltc 를 비워 둠 → 화면에서 '건강보험(장기요양 포함)'
+  // 보험료 자동 계산 (2026년 근로자 부담 어림값, 월 지급액 기준) — 앱(oozy-work.html)의 INS_RATE·insAuto 와 같게. 장기요양은 따로, 산재는 근로자 부담 없음(0)
   const INS_RATE = { pension: 0.0475, health: 0.03595, ltc: 0.004724, employ: 0.009 };
-  const insAuto = base => { const t = n => Math.floor(n / 10) * 10; return { pension: t(Math.floor(base / 1000) * 1000 * INS_RATE.pension), health: t(base * INS_RATE.health) + t(base * INS_RATE.ltc), employ: t(base * INS_RATE.employ), accident: 0 }; };
+  const insAuto = base => { const t = n => Math.floor(n / 10) * 10; return { pension: t(Math.floor(base / 1000) * 1000 * INS_RATE.pension), health: t(base * INS_RATE.health), ltc: t(base * INS_RATE.ltc), employ: t(base * INS_RATE.employ), accident: 0 }; };
   const DED_AUTO_FROM = '2026-12', ymNow = y + '-' + String(mo).padStart(2, '0');   // 공제 양식이 생긴 달부터 저장한 값이 없으면 자동 계산 값을 씀
   const contracts = (await env.DB.prepare('SELECT * FROM contract' + (onlyId ? ' WHERE staff_id=' + (+onlyId) : '') + ' ORDER BY month').all()).results;
   const contractAt = (sid, ym) => { let c = null; contracts.forEach(r => { if (r.staff_id === sid && r.month <= ym) c = r; }); return c; };
@@ -442,7 +443,7 @@ async function computePay(env, month, onlyId) {
     const pc = pending.find(x => x.staff_id === s.id);
     const saved = dedOf(s.id), dedAuto = !saved && ymNow >= DED_AUTO_FROM, cfg = insCfgOf(s);
     // 공제: 급여 탭에서 그 달 값을 저장했으면 그 값 → 아니면 직원 보험 설정 (미가입 0원 · 금액을 적었으면 그 금액 · 비우면 자동 계산)
-    const ded = saved || (dedAuto ? (a => { const o = {}; DED_KEYS.forEach(k => { const c = cfg[k]; o[k] = k === 'accident' ? 0 : !c.on ? 0 : c.amt != null ? c.amt : a[k]; }); return o; })(insAuto(basePay + otPay + eduPay + evtPay + custPay + juhu)) : { pension: null, health: null, employ: null, accident: null });
+    const ded = saved || (dedAuto ? (a => { const o = {}; DED_KEYS.forEach(k => { const c = cfg[k]; o[k] = k === 'accident' ? 0 : !c.on || (k === 'ltc' && !cfg.health.on) ? 0 : c.amt != null ? c.amt : a[k]; }); return o; })(insAuto(basePay + otPay + eduPay + evtPay + custPay + juhu)) : { pension: null, health: null, ltc: null, employ: null, accident: null });
     const dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
     return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, dedAuto, insCfg: cfg, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
   }).filter(x => onlyId || x.shifts.length || x.unconfShifts.length || x.unresolved || x.active || x.juhu);
@@ -840,10 +841,10 @@ async function route(req, env) {
       let data = {}; try { data = r ? JSON.parse(r.v) : {}; } catch (e) { }
       const pay = await payFixed(env, month);                         // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함). 확정한 달은 확정 금액 그대로
       // 사업주 몫 보험료 (2026년 어림값) — 급여 탭의 근로자 몫(자동 계산 값, 고쳐 저장했으면 그 값)을 기준으로 계산:
-      //   국민연금·건강보험(장기요양 포함) = 근로자 몫과 같은 금액, 고용보험 = 근로자 몫 × 1.15 ÷ 0.9 (실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만)
+      //   국민연금·건강보험·장기요양 = 근로자 몫과 같은 금액, 고용보험 = 근로자 몫 × 1.15 ÷ 0.9 (실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만)
       //   산재보험은 업종 요율 ER_ACCIDENT × 월 지급액 (사업주만 냄, 모르면 0). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원
       const ER_EMPLOY = 0.0115 / 0.009, ER_ACCIDENT = 0, t10 = n => Math.floor(n / 10) * 10;
-      const erOf = s => { const d = s.ded || {}, g = slipTotal(s), acc = !s.insCfg || !s.insCfg.accident || s.insCfg.accident.on; return (d.pension || 0) + (d.health || 0) + t10((d.employ || 0) * ER_EMPLOY) + (g > 0 && acc ? t10(g * ER_ACCIDENT) : 0); };
+      const erOf = s => { const d = s.ded || {}, g = slipTotal(s), acc = !s.insCfg || !s.insCfg.accident || s.insCfg.accident.on; return (d.pension || 0) + (d.health || 0) + (d.ltc || 0) + t10((d.employ || 0) * ER_EMPLOY) + (g > 0 && acc ? t10(g * ER_ACCIDENT) : 0); };
       const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
       const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0);
@@ -1510,7 +1511,7 @@ async function route(req, env) {
     const month = String(b.month || '').trim(), sid = +b.staff_id;
     if (!/^\d{4}-\d{2}$/.test(month) || !sid) return err('잘못된 요청입니다.');
     const d = {};
-    for (const k of ['pension', 'health', 'employ', 'accident']) {
+    for (const k of ['pension', 'health', 'ltc', 'employ', 'accident']) {
       const v = (b.ded || {})[k];
       if (v === '' || v == null) { d[k] = null; continue; }
       const n = Math.round(+v);
