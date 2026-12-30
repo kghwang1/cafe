@@ -9,6 +9,7 @@
 // 2026-11-06 : 재고 품목 정리 — 32oz 아이스컵, 아이스컵·컵홀더 크기별, 빨대 대/소, 유산지 (기존 매장은 한 번만 자동 반영)
 // 2026-11-07 : 유산지를 각대봉투 다음으로 이동
 // 2026-11-07 : 재고 품목 이동(/stock/item/move, to=끌어서 옮긴 자리)
+// 2026-12-30 : 직원별 4대보험 가입·금액(staff.ins) — 미가입 0원, 금액을 정하면 그 금액, 비우면 자동 계산 (급여 탭에서 그 달 공제를 저장하면 그 값이 먼저)
 // 2026-12-21 : 수도요금 달마다 납부 완료 표시(paid·paidAt) — 화면에서 잠금
 // 2026-12-21 : 수도요금 고지서 사진(/water/img, settings 'wimg:YYYY-MM') — 납부 완료한 달은 바꿀 수 없음
 // 2026-11-24 : 전기요금(/elec) 고지서 기록, 지출분석 전기세·수도세 비우면 null(자동)
@@ -231,6 +232,7 @@ async function ensureSettings(env) {
   try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN email TEXT').run(); } catch (e) { }
   try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN contract_date TEXT').run(); } catch (e) { }   // 직원 계약날짜 (YYYY-MM-DD)
   try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN break_from TEXT').run(); } catch (e) { }   // 휴게 적용 시작일 (YYYY-MM-DD, 비우면 처음부터)
+  try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN ins TEXT').run(); } catch (e) { }   // 4대보험 가입·금액 (JSON, 비우면 모두 가입·자동 계산)
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS contract_img (id INTEGER PRIMARY KEY AUTOINCREMENT, staff_id INTEGER NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL)').run();   // 종이 계약서 사진 (직원마다 여러 장)
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS contract (staff_id INTEGER NOT NULL, month TEXT NOT NULL, weekly_min INTEGER NOT NULL, PRIMARY KEY(staff_id, month))').run();   // 주 계약시간 (그 달부터 적용)
   // 매장관리: 오픈·마감 확인 기록
@@ -356,6 +358,14 @@ async function wtypesOf(env) { const r = await env.DB.prepare("SELECT v FROM set
 const KIND = (r, wt) => { if (r.ot) return 'ot'; const t = r.tag || ''; if (/(^|,)교육(,|$)/.test(t)) return 'edu'; if (/(^|,)행사(,|$)/.test(t)) return 'evt';
   const c = (wt || []).find(x => new RegExp('(^|,)w:' + x.k + '(,|$)').test(t)); return c ? 'w:' + c.k : 'base'; };
 async function otWageOf(env) { const r = await env.DB.prepare("SELECT v FROM settings WHERE k='ot_wage'").first(); return r && +r.v ? +r.v : null; }
+// 직원별 4대보험 설정 (staff.ins JSON): { pension:{on,amt}, health:{on,amt}, employ:{on,amt}, accident:{on} } — on 0 = 미가입, amt = 직접 정한 근로자 몫(원), 없으면 자동 계산
+const INS_KEYS = ['pension', 'health', 'employ', 'accident'];
+const insCfgOf = s => { let o = {}; try { o = s && s.ins ? JSON.parse(s.ins) || {} : {}; } catch (e) { }
+  const out = {}; INS_KEYS.forEach(k => { const c = o[k] || {}; out[k] = { on: c.on === 0 || c.on === false ? 0 : 1, amt: k !== 'accident' && c.amt != null && c.amt !== '' && Number.isFinite(+c.amt) ? Math.max(0, Math.round(+c.amt)) : null }; }); return out; };
+const cleanIns = v => { if (!v || typeof v !== 'object') return null; const out = {};
+  for (const k of INS_KEYS) { const c = v[k] || {}, a = c.amt === '' || c.amt == null ? null : Math.round(+String(c.amt).replace(/[^\d]/g, ''));
+    if (a != null && !(a >= 0 && a <= 1e7)) return null; out[k] = { on: c.on === 0 || c.on === false ? 0 : 1 }; if (k !== 'accident' && a != null) out[k].amt = a; }
+  return JSON.stringify(out); };
 async function computePay(env, month, onlyId) {
   const mm = /^(\d{4})-(\d{2})$/.exec(month || '');
   if (!mm) return { error: 'month=YYYY-MM 형식이 필요합니다.' };
@@ -430,10 +440,11 @@ async function computePay(env, month, onlyId) {
     const days = new Set(shifts.map(x => dayStart(x.start))).size;
     const overWeeks = Object.entries(weeks).filter(([, v]) => v >= WEEK_LIMIT_MIN).map(([w, v]) => ({ week: +w, minutes: v }));
     const pc = pending.find(x => x.staff_id === s.id);
-    const saved = dedOf(s.id), dedAuto = !saved && ymNow >= DED_AUTO_FROM;
-    const ded = saved || (dedAuto ? insAuto(basePay + otPay + eduPay + evtPay + custPay + juhu) : { pension: null, health: null, employ: null, accident: null });
+    const saved = dedOf(s.id), dedAuto = !saved && ymNow >= DED_AUTO_FROM, cfg = insCfgOf(s);
+    // 공제: 급여 탭에서 그 달 값을 저장했으면 그 값 → 아니면 직원 보험 설정 (미가입 0원 · 금액을 적었으면 그 금액 · 비우면 자동 계산)
+    const ded = saved || (dedAuto ? (a => { const o = {}; DED_KEYS.forEach(k => { const c = cfg[k]; o[k] = k === 'accident' ? 0 : !c.on ? 0 : c.amt != null ? c.amt : a[k]; }); return o; })(insAuto(basePay + otPay + eduPay + evtPay + custPay + juhu)) : { pension: null, health: null, employ: null, accident: null });
     const dedTotal = DED_KEYS.reduce((a, k) => a + (ded[k] || 0), 0);
-    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, dedAuto, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
+    return { id: s.id, name: s.name, wage: s.wage, color: s.color, active: s.active, useBreak: s.use_break !== 0, breakFrom: s.break_from || null, days, total, brk, paid, basePaid, otPaid, otWage, basePay, otPay, eduPaid, eduWage, eduPay, evtPaid, evtWage, evtPay, cust, custPay, pay: basePay + otPay + eduPay + evtPay + custPay, juhu, juhuWeeks, payTotal: basePay + otPay + eduPay + evtPay + custPay + juhu, ded, dedTotal, dedAuto, insCfg: cfg, shifts, unconfShifts, unconfN: unconfShifts.length, overWeeks, unresolved: pc ? pc.c : 0 };
   }).filter(x => onlyId || x.shifts.length || x.unconfShifts.length || x.unresolved || x.active || x.juhu);
   return { month: `${y}-${String(mo).padStart(2, '0')}`, staff: out };
 }
@@ -832,7 +843,7 @@ async function route(req, env) {
       //   국민연금·건강보험(장기요양 포함) = 근로자 몫과 같은 금액, 고용보험 = 근로자 몫 × 1.15 ÷ 0.9 (실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만)
       //   산재보험은 업종 요율 ER_ACCIDENT × 월 지급액 (사업주만 냄, 모르면 0). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원
       const ER_EMPLOY = 0.0115 / 0.009, ER_ACCIDENT = 0, t10 = n => Math.floor(n / 10) * 10;
-      const erOf = s => { const d = s.ded || {}, g = slipTotal(s); return (d.pension || 0) + (d.health || 0) + t10((d.employ || 0) * ER_EMPLOY) + (g > 0 ? t10(g * ER_ACCIDENT) : 0); };
+      const erOf = s => { const d = s.ded || {}, g = slipTotal(s), acc = !s.insCfg || !s.insCfg.accident || s.insCfg.accident.on; return (d.pension || 0) + (d.health || 0) + t10((d.employ || 0) * ER_EMPLOY) + (g > 0 && acc ? t10(g * ER_ACCIDENT) : 0); };
       const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
       const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0);
@@ -1184,6 +1195,10 @@ async function route(req, env) {
       const cd = String(b.contract_date || '').trim();
       if (cd && !/^\d{4}-\d{2}-\d{2}$/.test(cd)) return err('계약날짜 형식을 확인하세요.');
       await env.DB.prepare('UPDATE staff SET contract_date=? WHERE id=?').bind(cd || null, sid).run();
+    }
+    if (b.ins !== undefined) {                                              // 4대보험 가입·금액
+      const iv = cleanIns(b.ins); if (b.ins && iv == null) return err('보험료 금액을 확인하세요 (0원 이상).');
+      await env.DB.prepare('UPDATE staff SET ins=? WHERE id=?').bind(iv, sid).run();
     }
     if (b.break_from !== undefined) {                                       // 휴게 적용 시작일 (비워도 됨)
       const bf = String(b.break_from || '').trim();
