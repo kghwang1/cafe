@@ -9,6 +9,7 @@
 // 2026-11-06 : 재고 품목 정리 — 32oz 아이스컵, 아이스컵·컵홀더 크기별, 빨대 대/소, 유산지 (기존 매장은 한 번만 자동 반영)
 // 2026-11-07 : 유산지를 각대봉투 다음으로 이동
 // 2026-11-07 : 재고 품목 이동(/stock/item/move, to=끌어서 옮긴 자리)
+// 2026-12-31 : 지출분석 사업주 몫에 산재보험 — 도소매·음식·숙박업 0.8% + 출퇴근재해 0.06% = 월 지급액의 0.86% (pay.acc)
 // 2026-12-31 : 장기요양보험을 공제·직원 보험 설정에서 따로 (ded.ltc, ins.ltc). 그 전에 저장한 공제는 건강보험에 장기요양 포함
 // 2026-12-30 : 직원별 4대보험 가입·금액(staff.ins) — 미가입 0원, 금액을 정하면 그 금액, 비우면 자동 계산 (급여 탭에서 그 달 공제를 저장하면 그 값이 먼저)
 // 2026-12-21 : 수도요금 달마다 납부 완료 표시(paid·paidAt) — 화면에서 잠금
@@ -842,13 +843,15 @@ async function route(req, env) {
       const pay = await payFixed(env, month);                         // 급여: 근무관리에서 계산한 그 달 급여 (주휴 포함). 확정한 달은 확정 금액 그대로
       // 사업주 몫 보험료 (2026년 어림값) — 급여 탭의 근로자 몫(자동 계산 값, 고쳐 저장했으면 그 값)을 기준으로 계산:
       //   국민연금·건강보험·장기요양 = 근로자 몫과 같은 금액, 고용보험 = 근로자 몫 × 1.15 ÷ 0.9 (실업급여 0.9% + 고용안정·직업능력개발 0.25%, 150인 미만)
-      //   산재보험은 업종 요율 ER_ACCIDENT × 월 지급액 (사업주만 냄, 모르면 0). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원
-      const ER_EMPLOY = 0.0115 / 0.009, ER_ACCIDENT = 0, t10 = n => Math.floor(n / 10) * 10;
-      const erOf = s => { const d = s.ded || {}, g = slipTotal(s), acc = !s.insCfg || !s.insCfg.accident || s.insCfg.accident.on; return (d.pension || 0) + (d.health || 0) + (d.ltc || 0) + t10((d.employ || 0) * ER_EMPLOY) + (g > 0 && acc ? t10(g * ER_ACCIDENT) : 0); };
-      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
+      //   산재보험 = 월 지급액 × ER_ACCIDENT (사업주만 냄). 2026년 고용노동부 고시 제2025-91호: 도소매·음식·숙박업 8/1,000 + 출퇴근재해 0.6/1,000 = 0.86%
+      //   (요율이 바뀌거나 업종이 다르면 ER_ACCIDENT 만 고치세요. 직원 보험 설정에서 산재를 해제한 직원은 0원). 근로자 몫을 0원으로 저장한 보험은 사업주 몫도 0원
+      const ER_EMPLOY = 0.0115 / 0.009, ER_ACCIDENT = 0.008 + 0.0006, t10 = n => Math.floor(n / 10) * 10;
+      const accOf = s => { const g = slipTotal(s), on = !s.insCfg || !s.insCfg.accident || s.insCfg.accident.on; return g > 0 && on && String(month) >= '2026-12' ? t10(g * ER_ACCIDENT) : 0; };   // 12월분부터 (보험료 자동 계산을 시작한 달)
+      const erOf = s => { const d = s.ded || {}; return (d.pension || 0) + (d.health || 0) + (d.ltc || 0) + t10((d.employ || 0) * ER_EMPLOY) + accOf(s); };
+      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s), acc: accOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
-      const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0);
-      return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), ded: dedT, er: erT, ins: dedT + erT, staff: st, confirmed: cf > 0 } });   // ded 근로자 몫 합계 · er 사업주 몫 · ins = 공단에 내는 보험료 총액 (지출분석 보험료 자동값)
+      const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0), accT = st.reduce((a, s) => a + s.acc, 0);
+      return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), ded: dedT, er: erT, acc: accT, ins: dedT + erT, staff: st, confirmed: cf > 0 } });   // ded 근로자 몫 합계 · er 사업주 몫 · ins = 공단에 내는 보험료 총액 (지출분석 보험료 자동값)
     }
     if (p === '/cost' && m === 'POST') {
       const d = b.data || {}, hq = {};
