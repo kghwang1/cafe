@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2027-01-01.3">
+<meta name="app-version" content="2027-01-01.5">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -391,6 +391,11 @@ ol.steps small{color:var(--mute);display:block}
 input.pv::placeholder{color:#2e7d32;opacity:1;font-weight:600;font-style:italic;text-decoration:underline}.pvt{color:#2e7d32!important;font-weight:600;font-style:italic;text-decoration:underline}tr.pvr td{color:#2e7d32;font-style:italic}tr.pvr td:nth-child(2){text-decoration:underline}tr.pvr td span{color:#2e7d32!important}   /* 지출분석 — 지난달 값으로 임시 계산한 칸 */
 .nowt{color:#e65100;font-size:.88em;font-weight:600}   /* (현재) — 이 달이 끝나기 전 바뀌는 값 */
 .card.estc{background:#f1f7ff;border-color:#cfe0f5}   /* 지출예상 카드 — 연한 바탕 */
+.csec{border:1px solid;border-radius:10px;padding:12px 12px 14px;margin:12px 0}   /* 지출분석 항목 카드 — 본사 주문 노랑 · 급여 분홍 · 공과금 연두 · 요약 보라 */
+.c-hq{background:#fff8d6;border-color:#f0dc8c}.c-pay{background:#fdecf2;border-color:#f2c4d4}.c-etc{background:#edf8e3;border-color:#c9e6b3}
+.card.c-sum{background:#f2edfb;border-color:#d6c9f0}
+@media(max-width:520px){.csec{padding:10px 8px 12px;margin:10px -4px}}
+.csec th,.c-sum th{background:rgba(255,255,255,.65)}.csec tr.sub td,.c-sum tr.sub td{background:rgba(255,255,255,.5)}.csec th,.csec td{border-bottom-color:rgba(0,0,0,.07)}
 #printArea{display:none}
 @media print{
   body.printing>*:not(#printArea){display:none!important}
@@ -446,7 +451,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2027-01-01.3';
+const APP_VERSION = '2027-01-01.5';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1681,12 +1686,12 @@ function insBdHTML(pay, own){                          // 보험별 표: 인원(
   const st = (pay && pay.staff) || [];
   if(st.length && !st[0].dk) return '<p class="hint" style="margin:4px 0">보험별 표는 서버 새 버전이 필요합니다 (worker.js 배포)</p>';
   let tot = 0;
-  const G = [['국민연금',['pension']],['건강보험 <span class="hint" style="margin:0;font-size:11px">(장기요양 포함)</span>',['health','ltc']],['고용보험',['employ']],['산재보험',['accident']]];   // 장기요양은 건강보험 줄에 합쳐 보임
+  const G = [['국민연금',['pension']],['건강보험<br><span class="hint" style="margin:0;font-size:11px">(장기요양 포함)</span>',['health','ltc']],['고용보험',['employ']],['산재보험',['accident']]];   // 장기요양은 건강보험 줄에 합쳐 보임
   const sk = (o, ks) => ks.reduce((a,k)=>a+(+(o||{})[k]||0),0);
   const rows = G.map(([n,ks])=>{ const ps = st.filter(s=>sk(s.dk,ks)+sk(s.ek,ks) > 0), ow = sk(own,ks);
     const e = ps.reduce((a,s)=>a+sk(s.dk,ks),0), r = ps.reduce((a,s)=>a+sk(s.ek,ks),0), t = e + r + ow; tot += t;
     const names = ps.map(s=>esc(s.name)).concat(ow?['사장']:[]);
-    return `<tr><td class="nw" style="border-bottom:0">${n}</td><td style="border-bottom:0;white-space:normal">${names.length}명${names.length?` <span class="hint" style="margin:0">(${names.join(', ')})</span>`:''}</td><td class="n" style="border-bottom:0"><b>${won(t)}</b></td></tr>
+    return `<tr><td style="border-bottom:0;white-space:nowrap">${n}</td><td style="border-bottom:0;white-space:normal;word-break:keep-all">${names.length}명${names.length?`<br><span class="hint" style="margin:0">${names.join(', ')}</span>`:''}</td><td class="n" style="border-bottom:0"><b>${won(t)}</b></td></tr>
       <tr><td colspan="3" style="padding-top:0;text-align:right;white-space:normal"><span class="hint" style="margin:0;font-size:11px">${t?[e?'근로자 '+won(e):'',r?'사업주 '+won(r):'',ow?'사장 '+won(ow):''].filter(Boolean).join(' · '):'-'}</span></td></tr>` }).join('');
   return `<table class="ws" style="font-size:12.5px;width:100%;min-width:0"><thead><tr><th>보험</th><th>인원</th><th class="n">총액 <span style="font-weight:400">(근로자+사업주+사장)</span></th></tr></thead><tbody>${rows}
     <tr class="sub"><td>합계</td><td></td><td class="n">${won(tot)}</td></tr></tbody></table>`;
@@ -1722,13 +1727,13 @@ function vCost(){
   <span id="cSales" data-v="${stot}" data-n="${sdays}" data-part="${sw.some(x=>x.part)?1:''}" hidden></span>
   <div class="card${costEst?' estc':''}"><h2>${costEst?'(예상) ':''}${mlab} 지출</h2>
     <p class="hint">금액을 넣고 아래 <b>저장</b>을 누르세요. 급여는 근무관리에서 계산한 <b>실지급액</b>(주휴 포함, 보험료 공제를 뺀 금액)을, 보험료는 공단에 내는 총액(직원 급여에서 뗀 근로자 몫 + 사업주 몫 어림값, 고지서 금액이 오면 그 금액으로 고쳐 쓰세요)을, 전기세·수도세는 전기요금·수도요금 탭에서 사용월이 이 달인 고지서를 자동으로 가져옵니다(수도세는 ${W_B} 몫). 월세는 110만 원, 부가가치세는 매출 계의 10%가 기본으로 들어갑니다 (고쳐 쓸 수 있음).</p>
-    <h3 style="font-size:14px;margin:6px 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 날짜별 누계</span></h3>
+    <div class="csec c-hq"><h3 style="font-size:14px;margin:0 0 6px">본사 주문금액 <span class="hint" style="display:inline">원두 등 · 날짜별 누계</span></h3>
     <table class="hqt"><thead><tr><th>주</th><th>날짜</th><th class="n">누계금액</th><th class="n">증액(천)</th><th>메모</th></tr></thead><tbody id="hqBody">
     ${Object.keys(hq).sort().map(k=>hqRow(k, hq[k].amt, hq[k].memo)).join('')}${hqRow(todayK().slice(0,7)===mon ? todayK() : '', 0, '')}
     <tr class="sub"><td colspan="2">본사 주문 계</td><td class="n" id="cHqT"></td><td colspan="2" class="dlt" data-dk="hq" style="text-align:left"></td></tr></tbody></table>
-    <p class="hint" style="margin:6px 0 0">본사에 주문할 때마다 <b>날짜</b>와 그날까지의 <b>누계 금액</b>을 적으세요 (마지막 줄에 적으면 새 줄이 생깁니다). 마지막 날짜의 누계금액이 그 달 주문 총액입니다. 증액은 앞 날짜보다 늘어난 금액이고, 아래 작은 숫자는 지난달 총액을 날짜 비례로 나눈 금액과 비교한 차이입니다 (+ 더 많이 씀). 금액과 메모를 지우고 저장하면 그 줄은 없어집니다.</p>
+    <p class="hint" style="margin:6px 0 0">본사에 주문할 때마다 <b>날짜</b>와 그날까지의 <b>누계 금액</b>을 적으세요 (마지막 줄에 적으면 새 줄이 생깁니다). 마지막 날짜의 누계금액이 그 달 주문 총액입니다. 증액은 앞 날짜보다 늘어난 금액이고, 아래 작은 숫자는 지난달 총액을 날짜 비례로 나눈 금액과 비교한 차이입니다 (+ 더 많이 씀). 금액과 메모를 지우고 저장하면 그 줄은 없어집니다.</p></div>
 
-    <h3 style="font-size:14px;margin:18px 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
+    <div class="csec c-pay"><h3 style="font-size:14px;margin:0 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
     <tr class="sub"><td><span class="nowt" data-now="pay"></span>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
     <div style="margin:10px 0 4px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:9px;background:#fafbfc">
@@ -1742,9 +1747,9 @@ function vCost(){
       ${(()=>{ const sv = (pay.staff||[]).filter(x=>x.sev>0), ah = pay.sev==null ? '서버 새 버전 필요 (worker.js 배포)' : sv.length ? '자동 · '+sv.map(x=>esc(x.name)+' '+won(x.sev)).join(' + ') : '자동 · 주 15시간 이상 직원 없음';
         return `<tr><td><span class="nowt" data-now="cSev"></span>퇴직금 적립 <span class="hint" style="display:inline">(월급여 ÷ 12)</span><br><span class="hint" style="margin:0" id="cSevH" data-ah="${ah}">${d.sev==null?ah:'직접 입력'}</span></td>
         <td><input type="text" class="n" inputmode="numeric" id="cSev" value="${d.sev==null?fmtIn(pay.sev||0):fmtZ(d.sev)}" placeholder="0" data-auto="${d.sev==null?1:''}" data-av="${pay.sev||0}"></td>
-        <td class="dlt"><span data-dk="sev"></span><button class="btn g sm" id="cSevAuto" title="자동 계산(주 15시간 이상 직원 월급여 ÷ 12)으로 되돌리기" style="${d.sev==null?'display:none':''}">자동</button></td></tr>` })()}</tbody></table>
+        <td class="dlt"><span data-dk="sev"></span><button class="btn g sm" id="cSevAuto" title="자동 계산(주 15시간 이상 직원 월급여 ÷ 12)으로 되돌리기" style="${d.sev==null?'display:none':''}">자동</button></td></tr>` })()}</tbody></table></div>
 
-    <h3 style="font-size:14px;margin:18px 0 6px">공과금 · 기타 <span class="hint" style="display:inline">( ) 전달 대비</span></h3>
+    <div class="csec c-etc"><h3 style="font-size:14px;margin:0 0 6px">공과금 · 기타 <span class="hint" style="display:inline">( ) 전달 대비</span></h3>
     <table class="cmin"><tbody>
       <tr><td>월세<br><span class="hint" style="margin:0">기본 1,100,000원</span></td><td><input type="text" class="n" inputmode="numeric" id="cRent" value="${fmtZ(d.rent==null?RENT_DEF:d.rent)}" placeholder="0" style="min-width:96px"></td><td class="dlt"><span data-dk="rent"></span></td></tr>
       <tr><td><span class="nowt" data-now="cVat"></span>부가가치세<br><span class="hint" style="margin:0" id="cVatH" data-ah="매출의 10% 자동">${d.vat==null?'매출의 10% 자동':'직접 입력'}</span></td>
@@ -1757,12 +1762,12 @@ function vCost(){
         return `<tr data-exr><td>${def ? `${esc(dn)}${EX_AMT[dn]!=null?`<br><span class="hint" style="margin:0">기본 ${won(EX_AMT[dn])}원</span>`:''}<input type="hidden" data-exn value="${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}">` : `<input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)">`}</td>
         <td><input type="text" class="n" inputmode="numeric" data-exa value="${x.set?fmtZ(x.amt):''}" placeholder="0"></td><td class="dlt"><span data-dex></span>${def ? '' : `<button class="btn dg sm" data-exdel="${i}" title="이 항목 지우기">✕</button>`}</td></tr>` }).join('')}
     </tbody></table>
-    <button class="btn g sm" id="cAdd" style="margin-top:8px">+ 항목 추가</button>
+    <button class="btn g sm" id="cAdd" style="margin-top:8px">+ 항목 추가</button></div>
 
     <table style="margin-top:16px"><tbody><tr class="tot"><td>지출 계</td><td class="n" id="cCost"></td><td class="dlt" data-dk="cost"></td></tr></tbody></table>
   </div>
 
-  <div class="card${costEst?' estc':''}"><h2>${costEst?'(예상) ':''}${mlab} 요약</h2><div id="cSum"></div></div>`;
+  <div class="card c-sum"><h2>${costEst?'(예상) ':''}${mlab} 요약</h2><div id="cSum"></div></div>`;
 }
 const prevMon = m => { const y=+m.slice(0,4), mm=+m.slice(5,7); return mm===1 ? (y-1)+'-12' : y+'-'+String(mm-1).padStart(2,'0') };
 /* 전달 대비 증감 — '(+ 12,000)' 늘면(+) 빨강, 줄면(−) 초록 */
