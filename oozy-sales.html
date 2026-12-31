@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2026-12-31.4">
+<meta name="app-version" content="2027-01-01.1">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -445,7 +445,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2026-12-31.4';
+const APP_VERSION = '2027-01-01.1';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1668,6 +1668,26 @@ const wkRange = (mon, wk) => {                  // 이달 안쪽만: 11/01 ~ 11/
 };
 /* 본사 주문 — 주마다 '그 주까지의 누계 금액'을 적는다. 그 달 주문 총액 = 마지막으로 적은 주의 누계 금액 */
 const hqLast = hq => { let v = 0; Object.keys(hq||{}).sort().forEach(k=>{ const a = +(hq[k]||{}).amt||0; if(a) v = a }); return v };
+/* 보험료 보험별 — 근로자 몫 + 사업주 몫 + 사용자(사장) 본인 (사장은 건강보험·장기요양 등을 대표자로 전액 냄. 고지서 금액을 적음) */
+const INS_NAMES = [['pension','국민연금'],['health','건강보험'],['ltc','장기요양보험'],['employ','고용보험'],['accident','산재보험']];
+const OWN_KEYS = [['pension','국민연금'],['health','건강보험'],['ltc','장기요양']];
+function ownCarry(){                                   // 이 달에 적지 않았으면 가장 가까운 지난달 값
+  const ch = (COST && COST.chain) || []; for(let i=ch.length-1;i>=0;i--){ const o = ch[i].data && ch[i].data.own; if(o && OWN_KEYS.some(([k])=>o[k]!=null)) return { own:o, from:ch[i].m } }
+  return { own:null, from:'' } }
+const ownVal = d => d && d.own ? d.own : (ownCarry().own || {});
+const ownSum = o => OWN_KEYS.reduce((a,[k])=>a+(+(o||{})[k]||0),0);
+function insBdHTML(pay, own){                          // 보험별 표: 인원(이름) · 총액 (근로자 + 사업주 + 사용자 본인)
+  const st = (pay && pay.staff) || [];
+  if(st.length && !st[0].dk) return '<p class="hint" style="margin:4px 0">보험별 표는 서버 새 버전이 필요합니다 (worker.js 배포)</p>';
+  let tot = 0;
+  const rows = INS_NAMES.map(([k,n])=>{ const ps = st.filter(s=>((s.dk||{})[k]||0)+((s.ek||{})[k]||0) > 0), ow = +(own||{})[k]||0;
+    const e = ps.reduce((a,s)=>a+((s.dk||{})[k]||0),0), r = ps.reduce((a,s)=>a+((s.ek||{})[k]||0),0), t = e + r + ow; tot += t;
+    const names = ps.map(s=>esc(s.name)).concat(ow?['사용자']:[]);
+    return `<tr><td class="nw" style="border-bottom:0">${n}</td><td style="border-bottom:0;white-space:normal">${names.length}명${names.length?` <span class="hint" style="margin:0">(${names.join(', ')})</span>`:''}</td><td class="n" style="border-bottom:0"><b>${won(t)}</b></td></tr>
+      <tr><td colspan="3" style="padding-top:0;text-align:right;white-space:normal"><span class="hint" style="margin:0;font-size:11px">${t?[e?'근로자 '+won(e):'',r?'사업주 '+won(r):'',ow?'사용자 '+won(ow):''].filter(Boolean).join(' · '):'-'}</span></td></tr>` }).join('');
+  return `<table class="ws" style="font-size:12.5px;width:100%;min-width:0"><thead><tr><th>보험</th><th>인원</th><th class="n">총액</th></tr></thead><tbody>${rows}
+    <tr class="sub"><td>합계</td><td></td><td class="n">${won(tot)}</td></tr></tbody></table>`;
+}
 const insAuto = p => !p ? 0 : p.ins!=null ? p.ins : (p.ded||0);   // 지출분석 보험료 자동값 = 공단 납부 총액 (서버가 예전 버전이면 근로자 몫만)
 const RENT_DEF = 1100000, VAT_RATE = 0.1;      // 월세 기본값, 부가가치세 = 매출의 10%
 const numIn = v => { const n = Math.round(+String(v||'').replace(/[^\d]/g,'')); return n>0 ? n : 0 };
@@ -1710,8 +1730,11 @@ function vCost(){
     <tr class="sub"><td><span class="nowt" data-now="pay"></span>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
     <table class="cmin" style="margin-top:6px"><tbody>
       <tr><td><span class="nowt" data-now="cIns"></span>보험료 <span class="hint" style="display:inline">(공단 납부 총액)</span><br><span class="hint" style="margin:0" id="cInsH" data-ah="자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}${pay.acc?` (산재 ${won(pay.acc)} 포함)`:''}">${d.ins==null?`자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}${pay.acc?` (산재 ${won(pay.acc)} 포함)`:''}`:'직접 입력'}</span></td>
-        <td><input type="text" class="n" inputmode="numeric" id="cIns" value="${d.ins==null?fmtIn(insAuto(pay)):fmtZ(d.ins)}" placeholder="0" data-auto="${d.ins==null?1:''}" data-av="${insAuto(pay)}"></td>
+        <td><input type="text" class="n" inputmode="numeric" id="cIns" value="${d.ins==null?fmtIn(insAuto(pay)):fmtZ(d.ins)}" placeholder="0" data-auto="${d.ins==null?1:''}" data-av="${insAuto(pay)}" data-base="${insAuto(pay)}"></td>
         <td class="dlt"><span data-dk="ins"></span><button class="btn g sm" id="cInsAuto" title="자동 계산(근로자 몫 + 사업주 몫)으로 되돌리기" style="${d.ins==null?'display:none':''}">자동</button></td></tr>
+      <tr><td colspan="3" style="padding:2px 0 10px 12px"><div id="cInsBd"></div>
+        <div class="hint" style="margin:8px 0 4px">사용자(사장) 본인 보험료 <span style="font-weight:400">— 고지서 금액 · 비우면 0원${ownCarry().from?` · 지난 기록(${+ownCarry().from.slice(5)}월) 값을 넣어 둠`:''}</span></div>
+        <div class="wmg w3" style="margin-top:0">${OWN_KEYS.map(([k,n])=>`<div><label for="cOwn_${k}">${n}</label><input type="text" class="n" inputmode="numeric" id="cOwn_${k}" data-own="${k}" value="${(v=>v==null?'':fmtZ(v))(ownVal(d)[k])}" placeholder="0"></div>`).join('')}</div></td></tr>
       ${(()=>{ const sv = (pay.staff||[]).filter(x=>x.sev>0), ah = pay.sev==null ? '서버 새 버전 필요 (worker.js 배포)' : sv.length ? '자동 · '+sv.map(x=>esc(x.name)+' '+won(x.sev)).join(' + ') : '자동 · 주 15시간 이상 직원 없음';
         return `<tr><td><span class="nowt" data-now="cSev"></span>퇴직금 적립 <span class="hint" style="display:inline">(월급여 ÷ 12)</span><br><span class="hint" style="margin:0" id="cSevH" data-ah="${ah}">${d.sev==null?ah:'직접 입력'}</span></td>
         <td><input type="text" class="n" inputmode="numeric" id="cSev" value="${d.sev==null?fmtIn(pay.sev||0):fmtZ(d.sev)}" placeholder="0" data-auto="${d.sev==null?1:''}" data-av="${pay.sev||0}"></td>
@@ -1751,7 +1774,7 @@ function costCollect(){
   const vi = q('#cVat');
   const au = id => { const i = q('#'+id), r = rawIn(i); return i.dataset.auto || r==='' ? null : +r };   // 비우면 null (자동·기본값), 0 은 0원
   const rr = rawIn(q('#cRent'));
-  return { hq, elec:au('cElec'), water:au('cWater'), ins:au('cIns'), sev:au('cSev'), rent: rr==='' ? null : +rr,
+  return { hq, elec:au('cElec'), water:au('cWater'), ins:au('cIns'), sev:au('cSev'), own:(()=>{ const o = {}; let any = 0; OWN_KEYS.forEach(([k])=>{ const r = rawIn(q('#cOwn_'+k)); o[k] = r==='' ? null : +r; if(r!=='') any = 1 }); return any ? o : (COST && COST.data && COST.data.own ? o : null) })(), rent: rr==='' ? null : +rr,
     vat: au('cVat'), extra };
 }
 function costCalc(estOv){                                            // estOv: 출력할 때 현재(false)·예상(true)을 따로 계산
@@ -1793,6 +1816,10 @@ function costCalc(estOv){                                            // estOv: �
   const vi = document.getElementById('cVat'), vat = vi.dataset.auto ? Math.round(sales*VAT_RATE) : d.vat;
   if(vi.dataset.auto && document.activeElement!==vi) vi.value = fmtIn(vat);
   const uv = id => { const i = document.getElementById(id); return i.dataset.auto ? +i.dataset.av||0 : numIn(i.value) };
+  { const ci = document.getElementById('cIns'), ow = d.own || {}, ot = ownSum(ow), h = document.getElementById('cInsH');   // 보험료 자동값 = 직원 근로자·사업주 몫 + 사용자 본인
+    ci.dataset.av = (+ci.dataset.base||0) + ot;
+    if(h){ h.dataset.ah = h.dataset.ah.replace(/ \+ 사용자 [\d,]+$/,'') + (ot ? ' + 사용자 '+won(ot) : ''); if(ci.dataset.auto) h.textContent = h.dataset.ah }
+    const bd = document.getElementById('cInsBd'); if(bd) bd.innerHTML = insBdHTML(COST && COST.pay, ow) }
   d.elec = uv('cElec'); d.water = uv('cWater'); d.ins = uv('cIns'); d.sev = uv('cSev'); d.rent = d.rent==null ? 0 : d.rent;
   ['cElec','cWater','cIns','cSev'].forEach(id=>{ const i = document.getElementById(id); if(i.dataset.auto && document.activeElement!==i) i.value = fmtIn(+i.dataset.av||0) });
   [['cElec','elec'],['cWater','water'],['cRent','rent']].forEach(([id,k])=>{ const i = document.getElementById(id), pv = pvOk && !d[k] && rawIn(i)==='' ? (PV[k]||0) : 0;   // 고지서가 아직 없거나 비운 칸 (0원을 적으면 0)
@@ -1939,10 +1966,11 @@ function totCalc(r, P){
   AUTO_EX.forEach(A=>{ const isSet = zOk(d) && (d.extra||[]).some(x=>exKey(x.name)===exKey(A.n));   // 안 적었으면 매출 비율 (0원을 적은 달은 0)
     if(!extra[A.n] && !isSet) extra[A.n] = Math.round(sales*A.r) });
   const ua = utilAuto(r.m), exT = Object.values(extra).reduce((a,b)=>a+b,0), elec = d.elec!=null && (d.elec || zOk(d)) ? d.elec : ua.elec, water = d.water!=null && (d.water || zOk(d)) ? d.water : ua.water;
-  const ins = d.ins==null ? insAuto(r.pay) : d.ins;                     // 보험료 — 저장 안 했으면 공단 납부 총액 어림값 (근로자 몫 + 사업주 몫)
+  const own = d.own || (P && P.own) || null;                            // 사용자(사장) 본인 보험료 — 안 적은 달은 지난달 값
+  const ins = d.ins==null ? insAuto(r.pay) + ownSum(own) : d.ins;                     // 보험료 — 저장 안 했으면 공단 납부 총액 어림값 (근로자 몫 + 사업주 몫)
   const sev = d.sev==null ? ((r.pay&&r.pay.sev)||0) : d.sev;            // 퇴직금 적립 — 저장 안 했으면 주 15시간 이상 직원 월급여 ÷ 12
   let cost = hq + pay + ins + sev + rent + elec + water + vat + exT;
-  const o = { m:r.m, sales, hq, pay, ins, sev, rent, elec, water, vat, extra, cost, left: sales - cost, pv:{} };
+  const o = { m:r.m, sales, hq, pay, ins, own, sev, rent, elec, water, vat, extra, cost, left: sales - cost, pv:{} };
   /* 누계 — 비어 있는 칸은 지난달 값으로 임시 계산 (지출분석과 같은 규칙, P = 지난달 저장값 계산) */
   if(P && !P.err){
     const set = n => (d.extra||[]).some(x=>exKey(x.name)===exKey(n) && (x.amt || zOk(d)));

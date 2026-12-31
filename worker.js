@@ -12,6 +12,7 @@
 // 2026-12-31 : 지출분석 사업주 몫에 산재보험 — 도소매·음식·숙박업 0.8% + 출퇴근재해 0.06% = 월 지급액의 0.86% (pay.acc)
 // 2026-12-31 : 보험료율을 달마다 — INS_RATES. 2027-01분부터 국민연금 5% · 장기요양 0.4997%(건보료의 13.90%) · 고용 1.0% (사업주 고용 1.25%) 자동 적용. 건강 3.595% 그대로, 산재 0.86% 잠정
 // 2026-12-31 : 지출분석 퇴직금 적립 — 주 15시간 이상 직원 월급여 ÷ 12 (pay.sev, 직원별 staff[].sev). 저장값 sev (비우면 자동)
+// 2027-01-01 : 지출분석 보험료 보험별 — 직원별 근로자 몫 dk · 사업주 몫 ek, 사용자(사장) 본인 보험료 own 저장
 // 2026-12-31 : 장기요양보험을 공제·직원 보험 설정에서 따로 (ded.ltc, ins.ltc). 그 전에 저장한 공제는 건강보험에 장기요양 포함
 // 2026-12-30 : 직원별 4대보험 가입·금액(staff.ins) — 미가입 0원, 금액을 정하면 그 금액, 비우면 자동 계산 (급여 탭에서 그 달 공제를 저장하면 그 값이 먼저)
 // 2026-12-21 : 수도요금 달마다 납부 완료 표시(paid·paidAt) — 화면에서 잠금
@@ -866,7 +867,9 @@ async function route(req, env) {
         if (cs.length) return Math.max(...cs) >= SEV_MIN;
         return ws.length ? ws.reduce((a, w) => a + (+w.minutes || 0), 0) / ws.length >= SEV_MIN : false; };
       const sevOf = s => sevOn(s) ? t10(slipTotal(s) / 12) : 0;
-      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s), acc: accOf(s), sev: sevOf(s) })).filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
+      const st = (pay.staff || []).map(s => ({ name: s.name, pay: slipTotal(s) - (s.dedTotal || 0), gross: slipTotal(s), ded: s.dedTotal || 0, er: erOf(s), acc: accOf(s), sev: sevOf(s),
+        dk: (d => ({ pension: d.pension || 0, health: d.health || 0, ltc: d.ltc || 0, employ: d.employ || 0, accident: 0 }))(s.ded || {}),   // 보험별 근로자 몫
+        ek: (d => ({ pension: d.pension || 0, health: d.health || 0, ltc: d.ltc || 0, employ: t10((d.employ || 0) * ER_EMPLOY), accident: accOf(s) }))(s.ded || {}) }))   // 보험별 사업주 몫.filter(s => s.gross > 0);   // 급여 = 실지급액 (지급 계 − 보험료 공제). 공제 없는 달(11월 이전)은 지급 계 그대로
       const cf = (await env.DB.prepare('SELECT COUNT(*) c FROM payslip WHERE month=?').bind(month).first()).c;
       const dedT = st.reduce((a, s) => a + s.ded, 0), erT = st.reduce((a, s) => a + s.er, 0), accT = st.reduce((a, s) => a + s.acc, 0), sevT = st.reduce((a, s) => a + s.sev, 0);
       return json({ month, data, pay: { total: st.reduce((a, s) => a + s.pay, 0), ded: dedT, er: erT, acc: accT, ins: dedT + erT, sev: sevT, staff: st, confirmed: cf > 0 } });   // ded 근로자 몫 합계 · er 사업주 몫 · ins = 공단에 내는 보험료 총액 (지출분석 보험료 자동값)
@@ -877,7 +880,7 @@ async function route(req, env) {
         hq[wk] = { amt: amt(v.amt), memo: txt(v.memo, 60) };
       const extra = (Array.isArray(d.extra) ? d.extra : []).slice(0, 30).map(x => ({ name: txt(x && x.name, 30), amt: amt(x && x.amt) })).filter(x => x.name || x.amt);
       const opt = v => v === '' || v == null ? null : amt(v);          // 비우면 null → 화면에서 기본값(월세 110만 원, 부가세 매출의 10%)
-      const data = { hq, elec: opt(d.elec), water: opt(d.water), rent: opt(d.rent), vat: opt(d.vat), ins: opt(d.ins), sev: opt(d.sev), extra, at: now };   // sev: 퇴직금 적립 (비우면 null → 자동)   // ins: 보험료 (비우면 null → 급여 공제 합계 자동)   // 전기·수도 비우면 null → 화면에서 전기요금·수도요금 탭 기록으로 자동
+      const data = { hq, elec: opt(d.elec), water: opt(d.water), rent: opt(d.rent), vat: opt(d.vat), ins: opt(d.ins), sev: opt(d.sev), own: (o => o && typeof o === 'object' ? { pension: opt(o.pension), health: opt(o.health), ltc: opt(o.ltc) } : null)(d.own), extra, at: now };   // own: 사용자(사장) 본인 보험료 (고지서 금액)   // sev: 퇴직금 적립 (비우면 null → 자동)   // ins: 보험료 (비우면 null → 급여 공제 합계 자동)   // 전기·수도 비우면 null → 화면에서 전기요금·수도요금 탭 기록으로 자동
       await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(key, JSON.stringify(data)).run();
       return json({ ok: true, data });
     }
