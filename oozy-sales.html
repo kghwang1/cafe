@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2027-01-01.5">
+<meta name="app-version" content="2027-01-01.6">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -451,7 +451,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2027-01-01.5';
+const APP_VERSION = '2027-01-01.6';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1735,9 +1735,9 @@ function vCost(){
 
     <div class="csec c-pay"><h3 style="font-size:14px;margin:0 0 6px">급여 <span class="hint" style="display:inline">근무관리에서 자동 · ${pay.confirmed?'급여 확정됨':'확정 전 (근무기록이 바뀌면 같이 바뀜)'}</span></h3>
     <table><tbody>
-    <tr class="sub"><td><span class="nowt" data-now="pay"></span>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}원</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
+    <tr class="sub"><td><span class="nowt" data-now="pay"></span>급여 계 <span class="hint" style="display:inline">(실지급액)</span></td><td class="n" id="cPay" data-v="${pay.total}">${won(pay.total)}</td><td class="dlt" data-dk="pay"></td></tr></tbody></table>
     <div style="margin:10px 0 4px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:9px;background:#fafbfc">
-      <div style="font-size:13px;font-weight:700;color:var(--ink2)">사장 본인 보험료 <span class="hint" style="display:inline;font-weight:400">고지서의 대표자 금액 · 비우면 0원${ownCarry().from && !(d.own)?` · ${+ownCarry().from.slice(5)}월 값을 넣어 둠`:''}</span></div>
+      <div style="font-size:13px;font-weight:700;color:var(--ink2)">사장 본인 보험료 <span class="hint" style="display:inline;font-weight:400">고지서의 대표자 금액 · 비우면 0${ownCarry().from && !(d.own)?` · ${+ownCarry().from.slice(5)}월 값을 넣어 둠`:''}</span></div>
       <div class="wmg ownb">${OWN_KEYS.map(([k,n])=>`<div><label for="cOwn_${k}">${n}</label><input type="text" class="n" inputmode="numeric" id="cOwn_${k}" data-own="${k}" value="${(v=>v==null?'':fmtZ(v))(ownVal(d)[k])}" placeholder="0"></div>`).join('')}</div></div>
     <table class="cmin" style="margin-top:6px"><tbody>
       <tr><td><span class="nowt" data-now="cIns"></span>보험료 <span class="hint" style="display:inline">(공단 납부 총액)</span><br><span class="hint" style="margin:0" id="cInsH" data-ah="자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}${pay.acc?` (산재 ${won(pay.acc)} 포함)`:''}">${d.ins==null?`자동 · 근로자 ${won(pay.ded||0)} + 사업주 ${won(pay.er||0)}${pay.acc?` (산재 ${won(pay.acc)} 포함)`:''}`:'직접 입력'}</span></td>
@@ -1751,7 +1751,7 @@ function vCost(){
 
     <div class="csec c-etc"><h3 style="font-size:14px;margin:0 0 6px">공과금 · 기타 <span class="hint" style="display:inline">( ) 전달 대비</span></h3>
     <table class="cmin"><tbody>
-      <tr><td>월세<br><span class="hint" style="margin:0">기본 1,100,000원</span></td><td><input type="text" class="n" inputmode="numeric" id="cRent" value="${fmtZ(d.rent==null?RENT_DEF:d.rent)}" placeholder="0" style="min-width:96px"></td><td class="dlt"><span data-dk="rent"></span></td></tr>
+      <tr><td>월세<br><span class="hint" style="margin:0">기본 1,100,000</span></td><td><input type="text" class="n" inputmode="numeric" id="cRent" value="${fmtZ(d.rent==null?RENT_DEF:d.rent)}" placeholder="0" style="min-width:96px"></td><td class="dlt"><span data-dk="rent"></span></td></tr>
       <tr><td><span class="nowt" data-now="cVat"></span>부가가치세<br><span class="hint" style="margin:0" id="cVatH" data-ah="매출의 10% 자동">${d.vat==null?'매출의 10% 자동':'직접 입력'}</span></td>
         <td><input type="text" class="n" inputmode="numeric" id="cVat" value="${d.vat==null?fmtIn(Math.round(stot*VAT_RATE)):fmtZ(d.vat)}" placeholder="0" data-auto="${d.vat==null?1:''}"></td><td class="dlt"><span data-dk="vat"></span><button class="btn g sm" id="cVatAuto" title="매출의 10%로 되돌리기" style="${d.vat==null?'display:none':''}">10%</button></td></tr>
       ${uRow('cElec','전기세', d.elec, ua.elec, ua.eok ? (ua.en ? `전기요금 탭 ${ua.en}건 자동` : '전기요금 탭에 이 달 기록 없음') : '전기요금 자료를 못 불러옴')}
@@ -1759,7 +1759,7 @@ function vCost(){
       ${ex.map((x,i)=>{ const def = EX_DEF.some(n=>exKey(n)===exKey(x.name));   // 기본 항목 — 이름은 글자로, 지우기 없음
         if(autoOf(x.name)) return autoRow(x, stot, autoOf(x.name));      // 카드수수료·우지오더 수수료 — 매출 비율 자동
         const dn = def ? EX_DEF.find(n=>exKey(n)===exKey(x.name)) : '';
-        return `<tr data-exr><td>${def ? `${esc(dn)}${EX_AMT[dn]!=null?`<br><span class="hint" style="margin:0">기본 ${won(EX_AMT[dn])}원</span>`:''}<input type="hidden" data-exn value="${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}">` : `<input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)">`}</td>
+        return `<tr data-exr><td>${def ? `${esc(dn)}${EX_AMT[dn]!=null?`<br><span class="hint" style="margin:0">기본 ${won(EX_AMT[dn])}</span>`:''}<input type="hidden" data-exn value="${esc(EX_DEF.find(n=>exKey(n)===exKey(x.name)))}">` : `<input type="text" data-exn maxlength="30" value="${esc(x.name)}" placeholder="항목 이름 (예: 가스비)">`}</td>
         <td><input type="text" class="n" inputmode="numeric" data-exa value="${x.set?fmtZ(x.amt):''}" placeholder="0"></td><td class="dlt"><span data-dex></span>${def ? '' : `<button class="btn dg sm" data-exdel="${i}" title="이 항목 지우기">✕</button>`}</td></tr>` }).join('')}
     </tbody></table>
     <button class="btn g sm" id="cAdd" style="margin-top:8px">+ 항목 추가</button></div>
@@ -1819,7 +1819,7 @@ function costCalc(estOv){                                            // estOv: �
     rs.filter(x=>x.d && x.a).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0).forEach(x=>{ const inc = x.a - prevA; prevA = x.a;
       let cmp = '';
       if(pHq && x.d.slice(0,7)===costMon){ const g = Math.round(x.a - pHq * (+x.d.slice(8,10)) / dim);
-        cmp = `<br><span style="font-size:10.5px;font-weight:600;color:${g>0?'#c62828':g<0?'#2e7d32':'#9aa0a8'}" title="지난달 총액 ${won(pHq)}원을 날짜 비례로 나눈 금액과 비교">비례 ${g>0?'+':g<0?'−':''}${chun(Math.abs(g))}</span>` }
+        cmp = `<br><span style="font-size:10.5px;font-weight:600;color:${g>0?'#c62828':g<0?'#2e7d32':'#9aa0a8'}" title="지난달 총액 ${won(pHq)}을 날짜 비례로 나눈 금액과 비교">비례 ${g>0?'+':g<0?'−':''}${chun(Math.abs(g))}</span>` }
       x.td = x.r.querySelector('[data-hqinc]'); x.td.innerHTML = `${inc<0?'−':''}${chun(Math.abs(inc))}${cmp}`; x.td.className = 'n'+(inc<0?' out':'') });
     rs.filter(x=>!(x.d && x.a)).forEach(x=>{ x.r.querySelector('[data-hqinc]').innerHTML = '' }); }
   const vi = document.getElementById('cVat'), vat = vi.dataset.auto ? Math.round(sales*VAT_RATE) : d.vat;
@@ -1837,10 +1837,10 @@ function costCalc(estOv){                                            // estOv: �
   let payE = pay, hqE = hqT, insE = d.ins, sevE = d.sev;
   if(EST && pvOk){ payE = Math.max(pay, PV.pay||0); hqE = Math.max(hqT, PV.hq||0); if(document.getElementById('cIns').dataset.auto) insE = Math.max(d.ins, PV.ins||0); if(document.getElementById('cSev').dataset.auto) sevE = Math.max(d.sev, PV.sev||0) }
   d.ins = insE; d.sev = sevE;
-  document.getElementById('cPay').textContent = won(payE)+'원'; if(EST){ document.getElementById('cIns').value = fmtIn(insE); document.getElementById('cSev').value = fmtIn(sevE) }
+  document.getElementById('cPay').textContent = won(payE); if(EST){ document.getElementById('cIns').value = fmtIn(insE); document.getElementById('cSev').value = fmtIn(sevE) }
   const cost = hqE + payE + d.ins + d.sev + d.rent + vat + d.elec + d.water + exT, left = sales - cost;
-  document.getElementById('cHqT').innerHTML = PVK.hq ? `<span class="pvt" title="지난달 총액 (임시)">${won(hqE)}원</span>` : won(hqE)+'원';
-  document.getElementById('cCost').innerHTML = won(cost)+'원'+(Object.keys(PVK).length ? '<br><span class="pvt" style="font-size:11px;font-weight:400">초록 밑줄 = 지난달 값 포함</span>' : '');
+  document.getElementById('cHqT').innerHTML = PVK.hq ? `<span class="pvt" title="지난달 총액 (임시)">${won(hqE)}</span>` : won(hqE);
+  document.getElementById('cCost').innerHTML = won(cost)+(Object.keys(PVK).length ? '<br><span class="pvt" style="font-size:11px;font-weight:400">초록 밑줄 = 지난달 값 포함</span>' : '');
   const cur = { hq:hqE, pay:payE, ins:d.ins, sev:d.sev, rent:d.rent, vat, elec:d.elec, water:d.water, cost };
   document.querySelectorAll('[data-dk]').forEach(td=>{ const k = td.dataset.dk; td.innerHTML = PV && !PV.err ? dltTxt(cur[k], PV[k]) : '' });
   document.querySelectorAll('[data-exr]').forEach(r=>{ const td = r.querySelector('[data-dex]'); if(!td) return;
@@ -1860,15 +1860,15 @@ function costCalc(estOv){                                            // estOv: �
   const gk = (cur, prev, good) => { if(!pvOk) return ''; const g = Math.floor(cur/1000) - Math.floor(prev/1000);
     return ` <span style="font-size:11px;font-weight:600;white-space:nowrap;color:${!g?'#9aa0a8':g>0?'#c62828':'#2e7d32'}">(${g>0?'+ ':g<0?'− ':''}${Math.abs(g).toLocaleString('ko-KR')})</span>` };
   document.getElementById('cSum').innerHTML = `<table><tbody>
-    <tr class="sumu sumr"><td><b>${nl('sales','매출 계')}</b><span style="float:right">${sdays}${EST&&ES.rem?'+'+ES.rem:''}일</span></td><td class="n"><span style="float:left">₩</span><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
+    <tr class="sumu sumr"><td><b>${nl('sales','매출 계')}</b><span style="float:right">${sdays}${EST&&ES.rem?'+'+ES.rem:''}일</span></td><td class="n"><b>${chun(sales)}</b>${spart?' *':''}${gk(sales, pvOk?PV.sales:0, true)}</td><td></td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
     <tr class="sumh"><th>지출항목</th><th class="n">금액(천)</th><th class="n">비율</th></tr>
-    ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:12px;word-break:keep-all">${esc(r[0])}</td><td class="n"><span style="float:left;color:var(--ink2)">₩</span>${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
-    <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><span style="float:left">₩</span><b>${chun(cost)}</b>${gk(cost, pvOk?PV.cost:0, false)}</td><td class="n">${pr(cost)}</td></tr>
+    ${rows.map(r=>`<tr${r[2]?' class="pvr" title="지난달 값 (임시)"':''}><td style="padding-left:12px;word-break:keep-all">${esc(r[0])}</td><td class="n">${chun(r[1])}</td><td class="n hint" style="margin:0">${pr(r[1])}</td></tr>`).join('')}
+    <tr class="sub sumu sumr"><td><b>지출 계</b></td><td class="n"><b>${chun(cost)}</b>${gk(cost, pvOk?PV.cost:0, false)}</td><td class="n">${pr(cost)}</td></tr>
     <tr class="sumgap"><td colspan="3"></td></tr>
-    <tr class="sumy"><td style="white-space:nowrap">남은 금액</td><td class="n ${left<0?'out':'in'}"><span style="float:left">₩</span>${left<0?'−':''}${chun(Math.abs(left))}${gk(left, pvOk?PV.left:0, true)}</td><td class="n">${pr(left)}</td></tr>
-  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${EST?`<p class="hint" style="margin:8px 0 0"><b>예상</b> 매출 = 지금까지 매출 ₩ ${won(salesA)} (${sdays}일) + 남은 ${ES.rem}일을 날마다 이 달 그 요일 평균으로 더한 ₩ ${won(ES.add)} (하루 평균 ₩ ${won(ES.avg)}). 매출에 따라 바뀌는 항목(부가세·카드·우지오더 수수료)은 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로, 비어 있는 칸은 지난달 금액으로 계산했습니다. 기본값은 그대로입니다.</p>`:''}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
-  const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)}원 · 지출 ${won(cost)}원`;
+    <tr class="sumy"><td style="white-space:nowrap">남은 금액</td><td class="n ${left<0?'out':'in'}">${left<0?'−':''}${chun(Math.abs(left))}${gk(left, pvOk?PV.left:0, true)}</td><td class="n">${pr(left)}</td></tr>
+  </tbody></table>${spart?'<p class="hint" style="margin:8px 0 0">* 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있음 (실제 매출은 조금 더 큼)</p>':''}${sdays?'':'<p class="hint" style="margin:8px 0 0">이 달 매출 자료가 아직 없습니다. 영수증 사진을 보내 주시면 넣어 드립니다.</p>'}${EST?`<p class="hint" style="margin:8px 0 0"><b>예상</b> 매출 = 지금까지 매출 ${won(salesA)} (${sdays}일) + 남은 ${ES.rem}일을 날마다 이 달 그 요일 평균으로 더한 ${won(ES.add)} (하루 평균 ${won(ES.avg)}). 매출에 따라 바뀌는 항목(부가세·카드·우지오더 수수료)은 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로, 비어 있는 칸은 지난달 금액으로 계산했습니다. 기본값은 그대로입니다.</p>`:''}${pvOk?'<p class="hint" style="margin:8px 0 0">매출 계·지출 계·남은 금액 옆 ( )는 지난달 대비 차이(천원)입니다. 남은 금액 = 매출 − 지출.</p>':''}<p class="hint" style="margin:8px 0 0">매출 계는 매출분석 자료(영업일 수·순매출)에서 자동으로 가져옵니다. 금액은 천 원 단위(천 원 아래 버림)이고, 비율은 매출 계에 대한 비율입니다. 카드 수수료·임대료·세금 등 넣지 않은 비용은 빠져 있으니, 필요하면 <b>항목 추가</b>로 넣으세요.</p>`;
+  const st = document.getElementById('cStat'); if(st) st.textContent = `매출 ${won(sales)} · 지출 ${won(cost)}`;
   const items = [['본사 주문',hqE,PVK.hq],['급여',payE],['보험료',d.ins],['퇴직금 적립',d.sev],['월세',d.rent,PVK.rent],['부가가치세',vat],['전기세',d.elec,PVK.elec],['수도세',d.water,PVK.water]]
     .concat(d.extra.map((x,k)=>[x.name||'(이름 없음)',x.amt,PVK['ex:'+k],x]).filter(r=>r[3]?(r[3].name||r[3].amt):1).map(r=>[r[0],r[1],r[2]]));
   return { EST, sales, salesA, sdays, ES, items, cost, left, prev: pvOk ? { sales:PV.sales, cost:PV.cost, left:PV.left } : null };
@@ -1886,23 +1886,23 @@ function costPrint(){
   const colH = est ? `<th class="n">현재 (${tl})</th><th class="n">예상 (말일까지)</th>` : `<th class="n">${mlab}</th>`;
   const two = (a, b) => est ? `<td class="n">${a}</td><td class="n">${b}</td>` : `<td class="n">${a}</td>`;
   const itemRows = cur.items.map((r,j)=>{ const e = ev.items[j] || r;
-    return `<tr><td>${esc(r[0])}${r[2]?' <span class="tmp">*</span>':''}</td>${two(`₩ ${k(r[1])} <span class="pc">(${pct(r[1],cur.sales)})</span>`, `₩ ${k(e[1])} <span class="pc">(${pct(e[1],ev.sales)})</span>`)}</tr>` }).join('');
+    return `<tr><td>${esc(r[0])}${r[2]?' <span class="tmp">*</span>':''}</td>${two(`${k(r[1])} <span class="pc">(${pct(r[1],cur.sales)})</span>`, `${k(e[1])} <span class="pc">(${pct(e[1],ev.sales)})</span>`)}</tr>` }).join('');
   let box = document.getElementById('printArea'); if(!box){ box = document.createElement('div'); box.id = 'printArea'; document.body.appendChild(box) }
   box.innerHTML = `<div class="pr">
     <h1>우지커피 광양용강점 · ${mon.slice(0,4)}년 ${mlab} 지출분석</h1><p class="sub">${t.getFullYear()}. ${tl} 출력 · 금액 천원 · ( ) 안 %는 매출 대비, 색 숫자는 지난달 대비</p>
     <h2>매출</h2>
     <table><thead><tr><th>주</th><th>기간</th><th class="n">일수</th><th class="n">매출</th></tr></thead><tbody>
-      ${wk.map(x=>`<tr><td>${x.i+1}주</td><td>${wkRange(mon,x.w)}</td><td class="n">${x.s.n}일</td><td class="n">₩ ${k(x.s.tot)}${x.s.part?' *':''}</td></tr>`).join('') || '<tr><td colspan="4">매출 자료 없음</td></tr>'}
+      ${wk.map(x=>`<tr><td>${x.i+1}주</td><td>${wkRange(mon,x.w)}</td><td class="n">${x.s.n}일</td><td class="n">${k(x.s.tot)}${x.s.part?' *':''}</td></tr>`).join('') || '<tr><td colspan="4">매출 자료 없음</td></tr>'}
     </tbody></table>
     <table style="margin-top:3mm"><thead><tr><th></th>${colH}</tr></thead><tbody>
-      <tr class="tot"><td>매출 계</td>${two(`₩ ${k(cur.sales)} <span class="pc">(${cur.sdays}일)</span>${vs(cur.sales, pe&&pe.sales)}`, est ? `₩ ${k(est.sales)} <span class="pc">(${est.sdays}+${est.ES?est.ES.rem:0}일)</span>${vs(est.sales, pe&&pe.sales)}` : '')}</tr>
+      <tr class="tot"><td>매출 계</td>${two(`${k(cur.sales)} <span class="pc">(${cur.sdays}일)</span>${vs(cur.sales, pe&&pe.sales)}`, est ? `${k(est.sales)} <span class="pc">(${est.sdays}+${est.ES?est.ES.rem:0}일)</span>${vs(est.sales, pe&&pe.sales)}` : '')}</tr>
     </tbody></table>
     <h2>지출</h2>
     <table><thead><tr><th>항목</th>${colH}</tr></thead><tbody>${itemRows}
-      <tr class="tot"><td>지출 계</td>${two(`₩ ${k(cur.cost)} <span class="pc">(${pct(cur.cost,cur.sales)})</span>${vs(cur.cost, pe&&pe.cost)}`, `₩ ${k(ev.cost)} <span class="pc">(${pct(ev.cost,ev.sales)})</span>${vs(ev.cost, pe&&pe.cost)}`)}</tr>
-      <tr class="left"><td>남은 금액</td>${two(`₩ ${k(cur.left)} <span class="pc">(${pct(cur.left,cur.sales)})</span>${vs(cur.left, pe&&pe.left)}`, `₩ ${k(ev.left)} <span class="pc">(${pct(ev.left,ev.sales)})</span>${vs(ev.left, pe&&pe.left)}`)}</tr>
+      <tr class="tot"><td>지출 계</td>${two(`${k(cur.cost)} <span class="pc">(${pct(cur.cost,cur.sales)})</span>${vs(cur.cost, pe&&pe.cost)}`, `${k(ev.cost)} <span class="pc">(${pct(ev.cost,ev.sales)})</span>${vs(ev.cost, pe&&pe.cost)}`)}</tr>
+      <tr class="left"><td>남은 금액</td>${two(`${k(cur.left)} <span class="pc">(${pct(cur.left,cur.sales)})</span>${vs(cur.left, pe&&pe.left)}`, `${k(ev.left)} <span class="pc">(${pct(ev.left,ev.sales)})</span>${vs(ev.left, pe&&pe.left)}`)}</tr>
     </tbody></table>
-    <p class="note">${est ? `예상: 매출은 남은 ${est.ES.rem}일을 날마다 이 달 그 요일 평균으로 더했습니다 (₩ ${won(est.ES.add)}). 부가세·카드·우지오더 수수료는 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로 계산했습니다. ` : ''}<span class="tmp">*</span> 표시는 비어 있어 지난달 금액으로 임시 계산한 항목입니다.${wk.some(x=>x.s.part)?' 매출 * 는 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있는 주입니다.':''}</p></div>`;
+    <p class="note">${est ? `예상: 매출은 남은 ${est.ES.rem}일을 날마다 이 달 그 요일 평균으로 더했습니다 (${won(est.ES.add)}). 부가세·카드·우지오더 수수료는 예상 매출로, 급여·보험료·본사 주문은 지난달과 지금 중 큰 금액으로 계산했습니다. ` : ''}<span class="tmp">*</span> 표시는 비어 있어 지난달 금액으로 임시 계산한 항목입니다.${wk.some(x=>x.s.part)?' 매출 * 는 영수증을 일찍 뽑아 일부 시간이 빠진 날이 있는 주입니다.':''}</p></div>`;
   document.body.classList.add('printing');
   const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done) };
   window.addEventListener('afterprint', done);
