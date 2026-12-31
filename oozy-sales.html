@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>/* 로그인·권한 확인: 홈에서 로그인한 기기만, 허락된 메뉴만 */(function(){try{var a=JSON.parse(localStorage.getItem('oozyAuth')||'null');if(a&&a.apps&&a.apps.indexOf('ledger')>=0&&localStorage.getItem('oozyToken'))return;}catch(e){}if(/^https?:/.test(location.protocol))location.replace('./?need=ledger');})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="2027-01-01.2">
+<meta name="app-version" content="2027-01-01.3">
 <title>우지커피 분석</title>
 <style>
 :root{
@@ -446,7 +446,7 @@ td .pc{display:block;font-size:11.5px;font-weight:400;color:var(--mute);line-hei
 </header>
 <main class="wrap" id="view"></main>
 <script>
-const APP_VERSION = '2027-01-01.2';
+const APP_VERSION = '2027-01-01.3';
 const won = n => (Math.round(+n||0)).toLocaleString('ko-KR');
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let tab = (()=>{ try{ const t=localStorage.getItem('oozyAnTab'); return t==='cost'||t==='total'||t==='water'||t==='elec'||t==='staff' ? t : 'sales' }catch(e){ return 'sales' } })();
@@ -1681,8 +1681,10 @@ function insBdHTML(pay, own){                          // 보험별 표: 인원(
   const st = (pay && pay.staff) || [];
   if(st.length && !st[0].dk) return '<p class="hint" style="margin:4px 0">보험별 표는 서버 새 버전이 필요합니다 (worker.js 배포)</p>';
   let tot = 0;
-  const rows = INS_NAMES.map(([k,n])=>{ const ps = st.filter(s=>((s.dk||{})[k]||0)+((s.ek||{})[k]||0) > 0), ow = +(own||{})[k]||0;
-    const e = ps.reduce((a,s)=>a+((s.dk||{})[k]||0),0), r = ps.reduce((a,s)=>a+((s.ek||{})[k]||0),0), t = e + r + ow; tot += t;
+  const G = [['국민연금',['pension']],['건강보험 <span class="hint" style="margin:0;font-size:11px">(장기요양 포함)</span>',['health','ltc']],['고용보험',['employ']],['산재보험',['accident']]];   // 장기요양은 건강보험 줄에 합쳐 보임
+  const sk = (o, ks) => ks.reduce((a,k)=>a+(+(o||{})[k]||0),0);
+  const rows = G.map(([n,ks])=>{ const ps = st.filter(s=>sk(s.dk,ks)+sk(s.ek,ks) > 0), ow = sk(own,ks);
+    const e = ps.reduce((a,s)=>a+sk(s.dk,ks),0), r = ps.reduce((a,s)=>a+sk(s.ek,ks),0), t = e + r + ow; tot += t;
     const names = ps.map(s=>esc(s.name)).concat(ow?['사장']:[]);
     return `<tr><td class="nw" style="border-bottom:0">${n}</td><td style="border-bottom:0;white-space:normal">${names.length}명${names.length?` <span class="hint" style="margin:0">(${names.join(', ')})</span>`:''}</td><td class="n" style="border-bottom:0"><b>${won(t)}</b></td></tr>
       <tr><td colspan="3" style="padding-top:0;text-align:right;white-space:normal"><span class="hint" style="margin:0;font-size:11px">${t?[e?'근로자 '+won(e):'',r?'사업주 '+won(r):'',ow?'사장 '+won(ow):''].filter(Boolean).join(' · '):'-'}</span></td></tr>` }).join('');
